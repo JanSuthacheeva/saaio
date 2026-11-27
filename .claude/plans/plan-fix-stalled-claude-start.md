@@ -197,3 +197,52 @@ Approved 2026-11-27:
   after launch with `no turn began after launch: see its pane` and `Unknown command:
   /nosuchcommand` in `sa status unknown-command-case`, both under NEEDS YOU in the sidebar; and a
   normal worker (trusted folder, a plain prompt) never stalls
+
+## Review
+
+Reviewed 2026-11-27 in an isolated context, `main...92a88c3`.
+
+### Fixed
+
+Nothing. No finding could be proven against the plan or the code.
+
+### Open
+
+- **A resumed Claude Code worker left working now waits after 30 s.** `stalled` has no notion of a
+  resume. A Claude Code flow left `working` by `saaio --stop` or `saaio update` mid-turn reopens
+  with `--resume`, starts no turn, and after 30 s turns `waiting` with "no turn began after
+  launch: see its pane". Every such worker also wakes the master. The plan approves this for Codex
+  (Decision 1) and calls it the same bug, but it names only Codex. Recommendation: keep the
+  behaviour, since the worker really is idle, and add it to the CHANGELOG line, because a person
+  sees it after every restart.
+- **A first turn that begins on the very tick that stalls it.** `notice_stalled_starts` reads the
+  busy mark and then the log. If UserPromptSubmit lands between the two reads, the log still says
+  `working` from the start, and the Waiting is appended while the turn runs. The window is a few
+  milliseconds, at exactly 30 s after launch. Codex had the same window before. Not proven.
+  Recommendation: accept it. The turn's next `Working` event (its next prompt) corrects it.
+- **`a_turn_that_began_never_stalls` guesses a timing.** It holds `Busy::Turn` for
+  `WATCH_EVERY * 3` and assumes the server ticks within that time. A server loop delayed more
+  than 1.5 s would fail the test spuriously. CLAUDE.md allows a fixed sleep only to assert that
+  nothing happens. It has not been seen to flake. Recommendation: hold the mark past the grace
+  (`grace + WATCH_EVERY * 2`, where the sleep asserts that no stall happens), then set it to idle.
+  That makes the guess far safer.
+
+### Where to look
+
+1. `src/server/startup.rs`, from `turn_began` to `notice_stalled_starts` to `stalled`: the busy
+   mark replaces `flow.session` as the sign that a turn began. Check the order (the busy mark
+   first, then the re-fold before the append) and the resume case above.
+2. `src/server/program_status.rs`, `blocked_at_start` and the `turn_began` call in
+   `program_status`. A permission dialog inside the first turn must not wait twice: busy is `turn`
+   there.
+3. `src/server/terminal.rs`, `is_rule`. It changes `output_tail` for the exit blocker too. A
+   Markdown `---` line or a row of dashes in the pane is dropped from both quotes.
+
+Routine, can be skimmed: the docs, the test renames and `dialog_question`'s message.
+
+### Checks
+
+`cargo test --all-features`, clippy (`-D warnings`) and `cargo fmt --check` passed at 92a88c3,
+as reported, and no code changed in this review. `/security-review` ran on `main...HEAD` with no
+findings. The pane text it quotes is emulator cells, capped at 12 rows and 800 characters, and
+the report's `msg` is checked by `program_status::parse`.
