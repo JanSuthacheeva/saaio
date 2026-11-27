@@ -172,7 +172,7 @@ Approved 2026-11-27:
   Claude Code worker stalls; `began` never stalls; an agent without adapter never stalls),
   `stall_question`, the re-fold before the append, and the rule-row skip in
   `Terminal::output_tail` with its unit test
-- [ ] Add `a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once` in
+- [x] Add `a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once` in
   `src/server/tests/program_status.rs`: a fake agent with the Claude Code adapter printing
   `\033]7501;state=blocked:app=claude-code:kind=permission:msg=<base64 "trust this folder">` and
   then `exec cat`; expect one Waiting `a permission dialog holds the first turn (trust this

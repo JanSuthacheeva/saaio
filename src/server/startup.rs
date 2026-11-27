@@ -136,13 +136,20 @@ fn stall_question(tail: Option<&str>) -> String {
     }
 }
 
-/// The question a dialog before the first turn waits on, by what it needs.
-pub(super) fn dialog_question(need: Option<Need>) -> &'static str {
-    match need {
-        Some(Need::Permission) => "a permission dialog holds the first turn: answer it in its pane",
-        Some(Need::Question) => "a question holds the first turn: answer it in its pane",
-        Some(Need::Auth) => "a sign-in holds the first turn: sign in in its pane",
-        None => "a dialog holds the first turn: answer it in its pane",
+/// The question a dialog before the first turn waits on, by what it needs, with the message its
+/// report gave in brackets.
+pub(super) fn dialog_question(need: Option<Need>, message: Option<&str>) -> String {
+    let (dialog, action) = match need {
+        Some(Need::Permission) => ("a permission dialog", "answer it"),
+        Some(Need::Question) => ("a question", "answer it"),
+        Some(Need::Auth) => ("a sign-in", "sign in"),
+        None => ("a dialog", "answer it"),
+    };
+    match message {
+        Some(message) if !message.is_empty() => {
+            format!("{dialog} holds the first turn ({message}): {action} in its pane")
+        }
+        _ => format!("{dialog} holds the first turn: {action} in its pane"),
     }
 }
 
@@ -298,20 +305,32 @@ mod tests {
     #[test]
     fn a_dialog_before_the_first_turn_says_what_it_needs() {
         assert_eq!(
-            dialog_question(Some(Need::Permission)),
+            dialog_question(Some(Need::Permission), None),
             "a permission dialog holds the first turn: answer it in its pane"
         );
         assert_eq!(
-            dialog_question(Some(Need::Question)),
+            dialog_question(Some(Need::Question), None),
             "a question holds the first turn: answer it in its pane"
         );
         assert_eq!(
-            dialog_question(Some(Need::Auth)),
+            dialog_question(Some(Need::Auth), None),
             "a sign-in holds the first turn: sign in in its pane"
         );
         assert_eq!(
-            dialog_question(None),
+            dialog_question(None, Some("")),
             "a dialog holds the first turn: answer it in its pane"
+        );
+    }
+
+    #[test]
+    fn a_dialog_names_the_message_its_report_gave() {
+        assert_eq!(
+            dialog_question(Some(Need::Permission), Some("trust this folder")),
+            "a permission dialog holds the first turn (trust this folder): answer it in its pane"
+        );
+        assert_eq!(
+            dialog_question(Some(Need::Auth), Some("log in to Codex")),
+            "a sign-in holds the first turn (log in to Codex): sign in in its pane"
         );
     }
 }
