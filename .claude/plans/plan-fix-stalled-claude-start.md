@@ -162,7 +162,7 @@ Approved 2026-11-27:
 
 ## Tasks
 
-- [ ] Add `a_claude_code_worker_that_never_starts_a_turn_waits_once_with_its_screen` in
+- [x] Add `a_claude_code_worker_that_never_starts_a_turn_waits_once_with_its_screen` in
   `src/server/tests.rs`: a fake agent with `adapter: Some(Adapter::ClaudeCode)` that prints
   `Unknown command: /nosuchcommand`, a prompt box (`─` rows around `❯`) and two status lines, then
   `exec cat`; with `quick()` timing, expect exactly one Waiting whose question starts with

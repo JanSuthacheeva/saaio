@@ -28,6 +28,8 @@ pub(super) struct PaneState {
     /// The program's last status report (OSC 7501); None until it sends one, after a `clear`
     /// and in a pane reopened since.
     pub(super) status: Option<Report>,
+    /// A turn began in it since it opened, as its busy mark said once; never stalled then.
+    pub(super) began: bool,
 }
 
 static UNTOUCHED: PaneState = PaneState {
@@ -39,6 +41,7 @@ static UNTOUCHED: PaneState = PaneState {
     line_at: None,
     dismissed: None,
     status: None,
+    began: false,
 };
 
 impl Server {

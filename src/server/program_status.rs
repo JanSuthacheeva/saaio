@@ -124,7 +124,7 @@ impl Server {
 
     /// The flow behind a pane, folded from its log now (the board may be a tick behind the
     /// hooks); None for the master and a flow whose log cannot be read.
-    fn flow_now(&self, key: &PaneKey) -> Option<FlowView> {
+    pub(super) fn flow_now(&self, key: &PaneKey) -> Option<FlowView> {
         let PaneKey::Flow(id) = key else {
             return None;
         };
