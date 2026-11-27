@@ -299,10 +299,15 @@ fn dims(size: Size) -> Dims {
     }
 }
 
-/// A row drawn only of rule characters, such as the border of a prompt box.
+/// A row drawn of rule characters, such as the border of a prompt box, a label inside it allowed:
+/// it starts and ends with one, and they are most of what it shows.
 fn is_rule(line: &str) -> bool {
-    line.chars()
-        .all(|c| matches!(c, '\u{2500}' | '\u{2501}' | '\u{2550}' | '-' | ' '))
+    let rule = |c: char| matches!(c, '\u{2500}' | '\u{2501}' | '\u{2550}' | '-');
+    let shown: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+    let rules = shown.iter().filter(|c| rule(**c)).count();
+    shown.first().is_some_and(|c| rule(*c))
+        && shown.last().is_some_and(|c| rule(*c))
+        && rules * 2 > shown.len()
 }
 
 fn color(color: AnsiColor) -> Color {
@@ -588,13 +593,21 @@ mod tests {
 
     #[test]
     fn output_tail_leaves_out_rule_rows() {
-        let mut term = term(20, 8);
-        term.feed(
-            "said\r\n\u{2500}\u{2500}\u{2500}\r\n> \r\n\u{2501}\u{2550} -\r\n--\r\nstatus"
-                .as_bytes(),
-        );
+        let mut term = term(30, 8);
+        let top = format!("{} flow-a \u{2500}", "\u{2500}".repeat(20));
+        term.feed(format!("said\r\n{top}\r\n> \r\n\u{2501}\u{2550} -\r\n--\r\nstatus").as_bytes());
 
         assert_eq!(term.output_tail(3, 100), "said\n>\nstatus");
+    }
+
+    #[test]
+    fn a_row_with_words_between_dashes_is_no_rule() {
+        assert!(is_rule(
+            "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500} name \u{2500}"
+        ));
+        assert!(!is_rule("- a list item -"));
+        assert!(!is_rule("-x"));
+        assert!(!is_rule(""));
     }
 
     #[test]

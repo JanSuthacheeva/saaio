@@ -108,8 +108,9 @@ Code and Codex alike.
 - `STALLED_START` becomes `"no turn began after launch: see its pane"`: an unknown command has no
   dialog to answer. `STALL_LINES` 12, `STALL_CHARS` 800: Claude Code's prompt box and status line
   fill the last four rows, the useful line ("Unknown command: /nosuchcommand") sits above them.
-- `Terminal::output_tail` (`server/terminal.rs`) skips a row made only of rule characters
-  (`─ ━ ═ -` and spaces), so the prompt box's borders do not eat the tail. The exit blocker,
+- `Terminal::output_tail` (`server/terminal.rs`) skips a rule row (`is_rule`): one that starts and
+  ends with a rule character (`─ ━ ═ -`) made mostly of them, so the prompt box's borders, the top
+  one with the session's name in it, do not eat the tail. The exit blocker,
   which reads the same tail, gains from it too.
 - `blocked_at_start(before, after, adapter: Option<Adapter>, flow: Option<&FlowView>, began:
   bool) -> bool`: `adapter.is_some()` in place of `== Codex`, `!began` in place of
@@ -190,7 +191,7 @@ Approved 2026-11-27:
   command, the trust question, a login - turns `waiting` with what its pane shows and wakes the
   master), `timing.rs` doc comment, CLAUDE.md (`startup.rs` and `program_status.rs`
   descriptions, this plan in the plan list)
-- [ ] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
+- [x] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
   see the trust-question flow `waiting` within a second with `a permission dialog holds the first
   turn (trust this folder): answer it in its pane`, the unknown-command flow `waiting` about 30 s
   after launch with `no turn began after launch: see its pane` and `Unknown command:
