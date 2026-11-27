@@ -35,6 +35,10 @@ All notable changes to saaio are listed here. The format follows
   into it again. A Claude Code turn that fails is blocked too. A dialog before a Codex worker's
   first turn makes it `waiting` at once instead of after 30 seconds. Both need Codex 0.172 or
   later, or Claude Code 2.1.295 or later ([flows.md](docs/flows.md#codex)).
+- A Claude Code worker stuck before its first turn, on an unknown first command, the
+  folder-trust question or a login, turns `waiting` with what its pane shows and wakes the master,
+  instead of showing `working` forever: at once for the trust question, else 30 seconds after
+  launch, as a Codex worker does ([troubleshooting.md](docs/troubleshooting.md)).
 - A busy machine no longer shows a Claude Code pane drawing itself slowly from top to bottom:
   saaio tells Claude Code which terminal it is (XTVERSION), so Claude Code marks each redraw as
   one and saaio shows it only when it is whole.

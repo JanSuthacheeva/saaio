@@ -68,8 +68,8 @@ in what the harness reports:
 | --- | --- | --- |
 | `pane: when saaio opens` | the flow is recorded, the UI is not running | run `saaio` in a terminal. It opens the worker within half a second. |
 | the row shows only whether it runs | the agent has no `adapter` | set `adapter = "claude-code"` or `"codex"` on a custom agent that runs one of them ([configuration.md](configuration.md#agents)) |
-| a Codex flow is waiting with "no turn began after launch" | its pane stopped at a Codex dialog before its first turn, often its sign-in | jump to the worker and answer the dialog or sign in |
-| a Codex flow is waiting with "... holds the first turn" | Codex reported a dialog before its first turn: a permission, a question or a sign-in | jump to the worker and answer it |
+| a flow is waiting with "no turn began after launch: see its pane" | its worker began no turn in 30 seconds: a dialog such as a sign-in, or a first prompt the harness dropped, such as an unknown slash command. The lines below it are what its pane shows. | jump to the worker, answer the dialog or sign in, or type the prompt again |
+| a flow is waiting with "... holds the first turn" | the harness reported a dialog before its first turn: a permission such as Claude Code's folder-trust question, a question or a sign-in | jump to the worker and answer it |
 | a flow is blocked with "turn failed: ..." | the harness ended the turn on an error: an unsupported model, a rate limit, a lost connection. The text after the colon is Codex's error. Claude Code's reads "see its pane". | fix the cause, for a rate limit wait or switch the model, then send the worker a new prompt |
 | steps stay `○───○───○───○`, the sidebar shows the state instead of a phase | no skill the worker ran matches a phase. The flow still works. | list your skills under the kind's `phases` ([configuration.md](configuration.md#use-your-own-workflow)) |
 | a Claude Code worker keeps its spinner after Esc | Claude Code older than 2.1.295 sends no status reports, and runs no hook on Esc | update Claude Code. Until then the state corrects at the worker's next prompt. |

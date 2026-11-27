@@ -182,7 +182,7 @@ Approved 2026-11-27:
 - [x] Add `a_turn_that_began_never_stalls` in `src/server/tests.rs`: a fake Claude Code agent;
   the test sets the flow's busy mark to `Busy::Turn` right after the pane opens and back to
   `Busy::Idle` with the flow still working past the grace; expect no Waiting
-- [ ] Docs: `docs/HANDOVER.md` D1 and the Codex-pane note (both harnesses, the busy mark as the
+- [x] Docs: `docs/HANDOVER.md` D1 and the Codex-pane note (both harnesses, the busy mark as the
   signal, the pane's text), `docs/flows.md` (the dialog row and the 30 s line name Claude Code
   too), `docs/troubleshooting.md` (the two rows say "a flow", the new `see its pane` text),
   `ROADMAP.md` screen-reading row (a Claude Code login is caught by the 30 s guess too),
