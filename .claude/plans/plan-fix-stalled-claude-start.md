@@ -179,7 +179,7 @@ Approved 2026-11-27:
   folder): answer it in its pane` well before the grace, and no stall after it (fails today with
   `the dialog never waited`). Then generalize `blocked_at_start` (unit tests: Claude Code waits;
   `began` never waits; no adapter never waits) and `dialog_question(need, message)`
-- [ ] Add `a_turn_that_began_never_stalls` in `src/server/tests.rs`: a fake Claude Code agent;
+- [x] Add `a_turn_that_began_never_stalls` in `src/server/tests.rs`: a fake Claude Code agent;
   the test sets the flow's busy mark to `Busy::Turn` right after the pane opens and back to
   `Busy::Idle` with the flow still working past the grace; expect no Waiting
 - [ ] Docs: `docs/HANDOVER.md` D1 and the Codex-pane note (both harnesses, the busy mark as the

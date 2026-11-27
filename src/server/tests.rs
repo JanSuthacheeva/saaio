@@ -443,6 +443,31 @@ fn a_claude_code_worker_that_never_starts_a_turn_waits_once_with_its_screen() {
 }
 
 #[test]
+fn a_turn_that_began_never_stalls() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "began", "claude-code");
+    let claude = stuck_claude(dir.path(), &["working"]);
+    let agents = BTreeMap::from([("claude-code".to_string(), claude)]);
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let waiter = Waiter::Flow(id);
+
+    wait_until("the worker never opened", || store.agent(id).is_some());
+    store.set_busy(&waiter, Busy::Turn).unwrap();
+    thread::sleep(WATCH_EVERY * 3);
+    store.set_busy(&waiter, Busy::Idle).unwrap();
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
+    stop(&paths, handle);
+}
+
+#[test]
 fn an_exited_worker_blocks_once_with_its_code_and_final_output() {
     let dir = TempDir::new().unwrap();
     let store = Store::at(dir.path().to_path_buf());
