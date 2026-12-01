@@ -196,7 +196,7 @@ Approved 2026-11-27:
 - [x] Review item 3 (decided 2026-12-01: fix): `a_turn_that_began_never_stalls` holds
   `Busy::Turn` past the grace (`grace + WATCH_EVERY * 2`, asserting no stall), then sets it idle
   and asserts no stall for another grace
-- [ ] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
+- [x] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
   see the trust-question flow `waiting` within a second with `a permission dialog holds the first
   turn (trust this folder): answer it in its pane`, the unknown-command flow `waiting` about 30 s
   after launch with `no turn began after launch: see its pane` and `Unknown command:
