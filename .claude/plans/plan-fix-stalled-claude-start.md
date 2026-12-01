@@ -191,7 +191,12 @@ Approved 2026-11-27:
   command, the trust question, a login - turns `waiting` with what its pane shows and wakes the
   master), `timing.rs` doc comment, CLAUDE.md (`startup.rs` and `program_status.rs`
   descriptions, this plan in the plan list)
-- [x] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
+- [ ] Review item 1 (decided 2026-12-01: keep): the CHANGELOG line says a worker resumed after a
+  server restart mid-turn, which starts no turn, turns `waiting` after 30 s too
+- [ ] Review item 3 (decided 2026-12-01: fix): `a_turn_that_began_never_stalls` holds
+  `Busy::Turn` past the grace (`grace + WATCH_EVERY * 2`, asserting no stall), then sets it idle
+  and asserts no stall for another grace
+- [ ] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
   see the trust-question flow `waiting` within a second with `a permission dialog holds the first
   turn (trust this folder): answer it in its pane`, the unknown-command flow `waiting` about 30 s
   after launch with `no turn began after launch: see its pane` and `Unknown command:
@@ -226,6 +231,8 @@ Nothing. No finding could be proven against the plan or the code.
   nothing happens. It has not been seen to flake. Recommendation: hold the mark past the grace
   (`grace + WATCH_EVERY * 2`, where the sleep asserts that no stall happens), then set it to idle.
   That makes the guess far safer.
+
+Decided 2026-12-01: item 1 kept and named in the CHANGELOG, item 2 accepted as is, item 3 fixed.
 
 ### Where to look
 
