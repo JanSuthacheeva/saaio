@@ -459,7 +459,8 @@ fn a_turn_that_began_never_stalls() {
 
     wait_until("the worker never opened", || store.agent(id).is_some());
     store.set_busy(&waiter, Busy::Turn).unwrap();
-    thread::sleep(WATCH_EVERY * 3);
+    thread::sleep(grace + WATCH_EVERY * 2);
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
     store.set_busy(&waiter, Busy::Idle).unwrap();
     thread::sleep(grace + WATCH_EVERY * 2);
 

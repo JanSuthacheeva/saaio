@@ -191,9 +191,9 @@ Approved 2026-11-27:
   command, the trust question, a login - turns `waiting` with what its pane shows and wakes the
   master), `timing.rs` doc comment, CLAUDE.md (`startup.rs` and `program_status.rs`
   descriptions, this plan in the plan list)
-- [ ] Review item 1 (decided 2026-12-01: keep): the CHANGELOG line says a worker resumed after a
+- [x] Review item 1 (decided 2026-12-01: keep): the CHANGELOG line says a worker resumed after a
   server restart mid-turn, which starts no turn, turns `waiting` after 30 s too
-- [ ] Review item 3 (decided 2026-12-01: fix): `a_turn_that_began_never_stalls` holds
+- [x] Review item 3 (decided 2026-12-01: fix): `a_turn_that_began_never_stalls` holds
   `Busy::Turn` past the grace (`grace + WATCH_EVERY * 2`, asserting no stall), then sets it idle
   and asserts no stall for another grace
 - [ ] End-to-end: run the reproduction again (both cases, scratch store, then `sa --stop`) and
