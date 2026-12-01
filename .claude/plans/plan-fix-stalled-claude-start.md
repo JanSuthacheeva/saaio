@@ -253,3 +253,27 @@ Routine, can be skimmed: the docs, the test renames and `dialog_question`'s mess
 as reported, and no code changed in this review. `/security-review` ran on `main...HEAD` with no
 findings. The pane text it quotes is emulator cells, capped at 12 rows and 800 characters, and
 the report's `msg` is checked by `program_status::parse`.
+
+### Follow-up review
+
+Reviewed 2026-12-01 in an isolated context, `b2c329c..7acefc8` (the commits that build the
+decisions above).
+
+- **Fixed** - nothing. No finding could be proven.
+- **Item 1** - the CHANGELOG line is right for both harnesses. On main a resumed Codex worker
+  never stalled: `stalled` read `flow.session`, which a resumed flow already had. The busy mark is
+  now latched per pane (`began`), and a reopened pane starts unlatched, so a resumed worker of
+  either harness that starts no turn waits after 30 s. `saaio update` does not stop the servers
+  itself; "when the server stopped, such as for `saaio update`" still reads correctly, since
+  install.md has the person stop it after an update.
+- **Item 3** - `a_turn_that_began_never_stalls` now holds `Busy::Turn` past the grace and asserts
+  no stall there, so both sleeps only assert that nothing happens. It still fails without the
+  `began` latch: after the mark goes idle, past the grace and unlatched, the next tick would stall
+  the flow.
+- **Open** - nothing new. Item 2 stays accepted as decided.
+- **Where to look** - unchanged from the first review; the follow-up commits are a test and a
+  CHANGELOG line and can be skimmed.
+- **Checks** - `cargo test --all-features`, clippy (`-D warnings`) and `cargo fmt --check` passed
+  at 008991f, as reported; the later commits change only this plan, and no code changed in this
+  review. `/security-review` was not run again: the follow-up diff is a test and a CHANGELOG line,
+  and it ran on `main...HEAD` in the first review with no findings.
