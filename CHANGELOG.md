@@ -38,7 +38,9 @@ All notable changes to saaio are listed here. The format follows
 - A Claude Code worker stuck before its first turn, on an unknown first command, the
   folder-trust question or a login, turns `waiting` with what its pane shows and wakes the master,
   instead of showing `working` forever: at once for the trust question, else 30 seconds after
-  launch, as a Codex worker does ([troubleshooting.md](docs/troubleshooting.md)).
+  launch, as a Codex worker does ([troubleshooting.md](docs/troubleshooting.md)). A worker that
+  was working when the server stopped, such as for `saaio update`, and starts no turn once resumed
+  turns `waiting` the same way, Codex and Claude Code alike.
 - A busy machine no longer shows a Claude Code pane drawing itself slowly from top to bottom:
   saaio tells Claude Code which terminal it is (XTVERSION), so Claude Code marks each redraw as
   one and saaio shows it only when it is whole.
