@@ -26,6 +26,8 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
+  `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
 - A Claude Code worker whose kind calls a skill you have not installed, such as `ship-feature`,
   no longer waits forever at `working`: `saaio start` sends a built-in prompt that calls no skill
   and says so ([configuration.md](docs/configuration.md#without-matching-skills)).
