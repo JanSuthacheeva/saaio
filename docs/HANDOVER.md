@@ -265,11 +265,16 @@ Codex facts" list every source line). Decisions:
 - **F1:** A worker or plain Codex session passes
   `-c projects={"<worktree>"={trust_level="trusted"}}`. This applies to fresh and resumed starts;
   the master folder is left alone.
-- **D1:** A running non-plain Codex worker with no session 30 seconds after launch becomes waiting
-  with `no turn began after launch: answer the dialog in its pane`. Its first UserPromptSubmit puts
-  it back to working. A `blocked` OSC 7501 report before that (Codex 0.172) makes it waiting at
-  once with what the dialog needs (`startup::dialog_question`); a login screen sends no report, so
-  only the 30 s guess sees it. An `error` report right after working or blocked, while busy says
+- **D1:** A running non-plain worker of either harness (any agent with an adapter) whose busy mark
+  never said `turn` 30 seconds after launch becomes waiting with `no turn began after launch: see
+  its pane` and the pane's last 12 rows (rules left out). The busy mark, which `saaio hook` sets
+  on UserPromptSubmit for both harnesses, is the only proof a turn began: Claude Code reports
+  `working` (OSC 7501) for an unknown first command too, and records no session of its own. The
+  server latches it per pane (`PaneState.began`, reset when the pane opens) and refolds the log
+  before it appends. Its first UserPromptSubmit puts it back to working. A `blocked` OSC 7501
+  report before that (Codex 0.172; Claude Code 2.1.332 for its folder-trust question, `msg="trust
+  this folder"`) makes it waiting at once with what the dialog needs and its message
+  (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it. An `error` report right after working or blocked, while busy says
   a turn runs (any harness; Codex runs no hook on a failed turn), blocks the flow with
   `turn failed: <error.message of the rollout's newest task_complete>`, else `see its pane`, and
   sets busy idle.
@@ -356,9 +361,9 @@ the pane (payloads in `src/adapter/fixtures/*/pre_compact.json`, `post_compact.j
   (`server/program_status.rs`): idle right after working or blocked, while the busy file says
   turn, appends `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks
   the session idle, so typed lines follow. Codex's saaio hook trust is passed on each launch and resume.
-- A Codex pane that reaches no first turn in 30 seconds is shown as waiting; the user can answer
-  its dialog in the pane. After the first prompt, its hooks report the session and return the flow
-  to working.
+- A worker pane that reaches no first turn in 30 seconds is shown as waiting with its screen; the
+  user can answer its dialog in the pane. After the first prompt, its hooks return the flow to
+  working.
 
 ## Exclusive runs: long PreToolUse holds (checked 2026-11-04)
 

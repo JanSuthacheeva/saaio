@@ -1,5 +1,5 @@
 //! The status reports panes send (OSC 7501): a Claude Code turn an Esc ended, a Codex turn that
-//! failed, a dialog before a Codex worker's first turn
+//! failed, a dialog before a worker's first turn
 
 use super::*;
 use crate::program_status::Need;
@@ -268,18 +268,49 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     };
     let agents = BTreeMap::from([("codex-sign-in".to_string(), codex)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let sign_in = super::super::startup::dialog_question(Some(Need::Auth));
+    let sign_in = super::super::startup::dialog_question(Some(Need::Auth), None);
 
     wait_until("the sign-in never waited", || {
-        waits_on(&store, id, sign_in) > 0
+        waits_on(&store, id, &sign_in) > 0
     });
     thread::sleep(grace + WATCH_EVERY * 2);
 
-    assert_eq!(waits_on(&store, id, sign_in), 1);
-    assert_eq!(
-        waits_on(&store, id, super::super::startup::STALLED_START),
-        0
-    );
+    assert_eq!(waits_on(&store, id, &sign_in), 1);
+    assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "trust", "claude-trust");
+    let script = dir.path().join("trust-claude");
+    let trust = r"\033]7501;state=blocked:app=claude-code:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\033\\";
+    executable(&script, &format!("#!/bin/sh\nprintf '{trust}'\nexec cat\n"));
+    let claude = Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::ClaudeCode),
+        resume: None,
+    };
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("claude-trust".to_string(), claude)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let asked =
+        "a permission dialog holds the first turn (trust this folder): answer it in its pane";
+
+    wait_until("the dialog never waited", || {
+        waits_on(&store, id, asked) > 0
+    });
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(waits_on(&store, id, asked), 1);
+    assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
     stop(&paths, handle);
 }
 
