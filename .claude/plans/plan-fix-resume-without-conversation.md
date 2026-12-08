@@ -157,7 +157,7 @@ Approved 2026-12-08:
   `projects/-x/<flow id>.jsonl` in `claude_home`: touches `resumed`), and unit tests for
   `claude_code_kept` (found, missing folder, missing file) and `worker_spec` with `conversation:
   false`
-- [ ] Add `starts_a_claude_code_master_fresh_when_it_kept_no_conversation` in
+- [x] Add `starts_a_claude_code_master_fresh_when_it_kept_no_conversation` in
   `src/server/tests.rs` (master.json present, no transcript; fails today: the master touches
   `resumed`), then the `conversation` parameter of `MasterRecord::spec` and `open_master` using
   `spec.resumes`

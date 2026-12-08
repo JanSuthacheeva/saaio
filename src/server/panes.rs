@@ -133,23 +133,25 @@ impl Server {
             path: self.instructions.clone(),
             text,
         };
-        match self.record.spec(
-            start,
-            agent,
-            &self.env,
-            &instructions,
-            self.store.master_session(),
-        ) {
-            Some(spec) => match self.open_pane(spec) {
-                Ok(()) if start == Start::Resume => {
-                    self.pane_mut(&PaneKey::Master).resumed = Some(Instant::now());
+        let session = self.store.master_session();
+        let kept = self.conversation(agent.adapter, session.unwrap_or(self.record.session));
+        match self
+            .record
+            .spec(start, agent, &self.env, &instructions, session, kept)
+        {
+            Some(spec) => {
+                let resumes = spec.resumes;
+                match self.open_pane(spec) {
+                    Ok(()) if resumes => {
+                        self.pane_mut(&PaneKey::Master).resumed = Some(Instant::now());
+                    }
+                    Ok(()) => {}
+                    Err(error) => server_log::write(
+                        (self.clock)(),
+                        &format!("could not start the master: {error:#}"),
+                    ),
                 }
-                Ok(()) => {}
-                Err(error) => server_log::write(
-                    (self.clock)(),
-                    &format!("could not start the master: {error:#}"),
-                ),
-            },
+            }
             None => self.host.fail(
                 PaneKey::Master,
                 format!("agent {name} cannot resume a session"),

@@ -1558,6 +1558,29 @@ fn a_second_ui_takes_over_and_an_old_protocol_is_refused() {
 }
 
 #[test]
+fn starts_a_claude_code_master_fresh_when_it_kept_no_conversation() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code(dir.path()));
+
+    wait_until("the master never started fresh", || {
+        home.join("fresh").exists()
+    });
+    assert!(!home.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
 fn starts_the_master_fresh_when_its_session_cannot_be_resumed() {
     let dir = TempDir::new().unwrap();
     fs::write(
