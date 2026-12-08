@@ -87,7 +87,9 @@ impl MasterRecord {
     }
 
     /// The agent's command (name master, no prompt) when new, its resume command after, by
-    /// `session` when its harness picked one (else a new session), with {instructions} filled in.
+    /// `session` when its harness picked one (else a new session), with {instructions} filled in; new
+    /// too when its harness kept no `conversation` to resume (Claude Code stopped before its first
+    /// message).
     /// After the program: the adapter's master wiring (its hooks, which keep where its turn stands;
     /// Claude Code's waiter; Codex's hooks also record its session),
     /// then the instructions. None when it
@@ -99,10 +101,14 @@ impl MasterRecord {
         env: &LaunchEnv,
         instructions: &Instructions,
         session: Option<SessionId>,
+        conversation: bool,
     ) -> Option<PaneSpec> {
-        let start = match start {
-            Start::Resume if session.is_none() && pane::names_session(agent) => Start::Fresh,
-            start => start,
+        let wants = start == Start::Resume && (session.is_some() || !pane::names_session(agent));
+        let unresumed = wants && !conversation && agent.resume.is_some();
+        let start = if wants && conversation {
+            start
+        } else {
+            Start::Fresh
         };
         let argv = match start {
             Start::Fresh => pane::agent_argv(agent, "", self.session, MASTER_NAME, ""),
@@ -131,6 +137,8 @@ impl MasterRecord {
                 .chain(pane::shared_env(env))
                 .collect(),
             adapter: agent.adapter,
+            resumes: start == Start::Resume,
+            unresumed,
         })
     }
 }
@@ -204,9 +212,11 @@ mod tests {
         let env = LaunchEnv::default();
         let md = instructions();
 
-        let fresh = record().spec(Start::Fresh, &bare, &env, &md, None).unwrap();
+        let fresh = record()
+            .spec(Start::Fresh, &bare, &env, &md, None, true)
+            .unwrap();
         let resumed = record()
-            .spec(Start::Resume, &bare, &env, &md, None)
+            .spec(Start::Resume, &bare, &env, &md, None, true)
             .unwrap();
 
         assert_eq!(fresh.key, PaneKey::Master);
@@ -225,12 +235,18 @@ mod tests {
                 .env
                 .contains(&("SAAIO_MASTER".to_string(), "1".to_string()))
         );
+        let untalked = record()
+            .spec(Start::Resume, &bare, &env, &md, None, false)
+            .unwrap();
+        assert_eq!(untalked.argv, fresh.argv, "no conversation was kept");
+        assert!(resumed.resumes && !untalked.resumes && !fresh.resumes);
+        assert!(untalked.unresumed && !resumed.unresumed && !fresh.unresumed);
         let unresumable = Agent {
             resume: None,
             ..bare.clone()
         };
         assert_eq!(
-            record().spec(Start::Resume, &unresumable, &env, &md, None),
+            record().spec(Start::Resume, &unresumable, &env, &md, None, true),
             None
         );
         let pointed = Agent {
@@ -241,7 +257,7 @@ mod tests {
         };
         assert_eq!(
             record()
-                .spec(Start::Fresh, &pointed, &env, &md, None)
+                .spec(Start::Fresh, &pointed, &env, &md, None, true)
                 .unwrap()
                 .argv[2],
             "/cfg/master.md",
@@ -260,7 +276,7 @@ mod tests {
         let md = instructions();
 
         for start in [Start::Fresh, Start::Resume] {
-            let spec = record().spec(start, master, &env, &md, None).unwrap();
+            let spec = record().spec(start, master, &env, &md, None, true).unwrap();
             assert_eq!(spec.argv[0], "claude");
             assert_eq!(spec.argv[1], "--settings");
             assert!(
@@ -299,7 +315,9 @@ mod tests {
         let mut wired = crate::adapter::codex::hooks(exe);
         wired.extend(Adapter::Codex.instruct("# You are the master"));
 
-        let fresh = record().spec(Start::Fresh, codex, &env, &md, None).unwrap();
+        let fresh = record()
+            .spec(Start::Fresh, codex, &env, &md, None, true)
+            .unwrap();
         let resumed = record()
             .spec(
                 Start::Resume,
@@ -307,10 +325,11 @@ mod tests {
                 &env,
                 &md,
                 Some(SessionId::parse(SESSION).unwrap()),
+                true,
             )
             .unwrap();
         let never_ran = record()
-            .spec(Start::Resume, codex, &env, &md, None)
+            .spec(Start::Resume, codex, &env, &md, None, true)
             .unwrap();
 
         let opening = crate::adapter::MASTER_OPENING;

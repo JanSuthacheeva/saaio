@@ -37,6 +37,7 @@ pub fn run(ctx: &Context) -> Result<Document, Failure> {
         theme,
         cwd: std::env::current_dir().context("could not read the current directory")?,
         trust: ctx.env.registry().as_ref().map(Trust::at),
+        claude_home: ctx.env.claude_home(),
     };
     let launch_env = LaunchEnv {
         store: store.root().to_path_buf(),
