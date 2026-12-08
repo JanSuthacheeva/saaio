@@ -161,7 +161,7 @@ Approved 2026-12-08:
   `src/server/tests.rs` (master.json present, no transcript; fails today: the master touches
   `resumed`), then the `conversation` parameter of `MasterRecord::spec` and `open_master` using
   `spec.resumes`
-- [ ] CHANGELOG Unreleased Fixed line and the docs/ui.md sentence; update CLAUDE.md's adapter
+- [x] CHANGELOG Unreleased Fixed line and the docs/ui.md sentence; update CLAUDE.md's adapter
   entry for `transcript.rs`
 - [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
