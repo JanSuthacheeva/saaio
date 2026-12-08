@@ -168,6 +168,12 @@ a fix; no commits beyond this section.
   assert them). Recommendation: a small follow-up that says "stopped saaio ...", with a CHANGELOG
   Fixed line.
 
+**Decided**
+
+- The muted UI's messages: kept as built. The master approved handling all of a muted
+  connection's messages for the linger time.
+- The "stopped flow ..." quit messages: a follow-up outside this branch.
+
 **Where to look**
 
 1. `src/server/conn.rs` `mute` -> `send_to` -> `drop_lingering` -> `drop_conn`: a connection's
