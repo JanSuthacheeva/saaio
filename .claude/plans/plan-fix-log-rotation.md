@@ -142,7 +142,7 @@ itself, so server.log is one file for good and no lookup can race a name change.
 
 ## Tasks
 
-- [ ] Add `rotating_keeps_the_log_the_same_file` in `server_log::tests` (open a log past the cap
+- [x] Add `rotating_keeps_the_log_the_same_file` in `server_log::tests` (open a log past the cap
   twice through `open`, the first file kept; fails today with `assertion left == right failed`
   on the inodes of the kept file and server.log), then rotate by copy and truncate in
   `open_with`, the `moved` loop removed

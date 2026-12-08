@@ -366,7 +366,7 @@ fn server_command(exe: &Path, env: &[(String, String)]) -> Command {
     command
 }
 
-/// Starts `<exe> server` in its own session with output to server.log unless one listens, moving a
+/// Starts `<exe> server` in its own session with output to server.log unless one listens, copying a
 /// log past server_log::CAP to server.log.1 first; waits up to 2 s for the socket. Creates the
 /// socket's folder 0700 first, and closes one already there.
 pub fn ensure_server(socket: &Path, exe: &Path, env: &[(String, String)]) -> Result<()> {
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn moves_a_full_log_aside_before_it_starts_a_server() {
+    fn copies_a_full_log_aside_before_it_starts_a_server() {
         let dir = TempDir::new().unwrap();
         let socket = dir.path().join("server.sock");
         let log = dir.path().join("server.log");
