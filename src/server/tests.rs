@@ -56,6 +56,9 @@ fn quick() -> Timing {
         unstarted: Duration::from_secs(30),
         hello: Duration::from_millis(500),
         write: Duration::from_secs(2),
+        // As long as the tests' patience, so a slow machine never mistakes a failed start for the
+        // agent's own exit.
+        resume_grace: PATIENCE,
     }
 }
 
@@ -2478,7 +2481,7 @@ fn a_pane_that_prints_for_every_line_typed_never_stalls_the_server() {
     reader.join().unwrap();
 }
 
-/// Closes a Claude Code worker right after the server opened it, within `RESUME_GRACE`: with a
+/// Closes a Claude Code worker right after the server opened it, within `Timing::resume_grace`: with a
 /// transcript it resumed, without one it started fresh in place of a resume.
 fn close_within_the_grace(transcript: bool) {
     let dir = TempDir::new().unwrap();

@@ -1,5 +1,5 @@
-//! `Timing`: how long the server waits before it types, calls a start stalled, lets a line go or
-//! closes a silent or stalled connection
+//! `Timing`: how long the server waits before it types, calls a start stalled, lets a line go,
+//! retries a start that failed at once or closes a silent or stalled connection
 
 use std::time::Duration;
 
@@ -18,6 +18,9 @@ pub struct Timing {
     pub hello: Duration,
     /// A connection whose client takes no bytes this long is closed: it stopped reading.
     pub write: Duration,
+    /// A resumed pane that fails within this time starts fresh instead, since its agent never
+    /// kept the session; a fresh start in place of a resume that fails within it resumes after all.
+    pub resume_grace: Duration,
 }
 
 impl Default for Timing {
@@ -28,6 +31,7 @@ impl Default for Timing {
             unstarted: Duration::from_secs(30),
             hello: Duration::from_secs(5),
             write: Duration::from_secs(2),
+            resume_grace: Duration::from_secs(5),
         }
     }
 }
@@ -46,6 +50,7 @@ mod tests {
                 unstarted: Duration::from_secs(30),
                 hello: Duration::from_secs(5),
                 write: Duration::from_secs(2),
+                resume_grace: Duration::from_secs(5),
             }
         );
     }

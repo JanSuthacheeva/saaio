@@ -187,10 +187,12 @@ Approved 2026-12-08:
   conversation: true)`, the master through `open_master_as(Start::Resume, true)`, neither armed.
   Unit tests for `unresumed` in `worker_spec` and `MasterRecord::spec`; correct the Assumptions
   line on `claude_home`
-- [ ] Move `RESUME_GRACE` (`src/server.rs`) into `Timing` as `resume_grace` (default 5 s, in
+- [x] Move `RESUME_GRACE` (`src/server.rs`) into `Timing` as `resume_grace` (default 5 s, in
   `waits_seconds_by_default`); the `Exited` handler reads `self.timing.resume_grace`; `quick()` in
-  `src/server/tests.rs` sets 30 s. Proof: the server tests pass, and the four resume-grace tests
-  pass under a CPU load that failed them before (`yes` processes per core)
+  `src/server/tests.rs` sets 30 s (`PATIENCE`). Proof: the server tests pass. A CPU load of 24
+  `yes` processes on 8 cores did not fail the grace tests before the change (the review's failure
+  came at a load average near 80 with builds running), so no red run shows it; the tests now
+  measure against their own 30 s, not saaio's 5 s
 - [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
   worker begins its first turn instead of `No conversation found`; `sa status` says `working`, not

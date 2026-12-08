@@ -164,7 +164,7 @@ impl Server {
         }
     }
 
-    /// Arms the retry of a start that fails within `RESUME_GRACE`: a resume starts fresh, and a
+    /// Arms the retry of a start that fails within `Timing::resume_grace`: a resume starts fresh, and a
     /// fresh start in place of a resume resumes after all.
     fn arm(&mut self, key: &PaneKey, resumes: bool, unresumed: bool) {
         let now = Instant::now();

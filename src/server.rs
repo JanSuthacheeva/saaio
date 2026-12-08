@@ -68,9 +68,6 @@ pub use timing::Timing;
 const FRAME_EVERY: Duration = Duration::from_millis(16);
 /// How long a stop waits for the panes to exit.
 const STOP_WAIT: Duration = Duration::from_millis(3500);
-/// A resumed pane that fails within this time is started fresh instead: its agent never saved
-/// the session (Claude Code saves one only after the first message).
-const RESUME_GRACE: Duration = Duration::from_secs(5);
 /// How often the server looks at the store for new, changed and removed flows.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// The size panes start with before a UI says how big it is.
@@ -353,7 +350,9 @@ impl Server {
                         (pane.resumed.take(), pane.unresumed.take())
                     });
                 let at_once = |at: Option<Instant>| {
-                    !closed && code != Some(0) && at.is_some_and(|at| at.elapsed() < RESUME_GRACE)
+                    !closed
+                        && code != Some(0)
+                        && at.is_some_and(|at| at.elapsed() < self.timing.resume_grace)
                 };
                 if at_once(resumed_at) {
                     self.open_fresh(&key);
