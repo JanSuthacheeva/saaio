@@ -347,12 +347,13 @@ impl Server {
             }
             Event::Host(HostEvent::Exited(key, code)) => {
                 self.host.exited(&key, code);
+                let closed = self.host.status(&key).is_none();
                 let (resumed_at, unresumed_at) =
                     self.panes.get_mut(&key).map_or((None, None), |pane| {
                         (pane.resumed.take(), pane.unresumed.take())
                     });
                 let at_once = |at: Option<Instant>| {
-                    code != Some(0) && at.is_some_and(|at| at.elapsed() < RESUME_GRACE)
+                    !closed && code != Some(0) && at.is_some_and(|at| at.elapsed() < RESUME_GRACE)
                 };
                 if at_once(resumed_at) {
                     self.open_fresh(&key);

@@ -2477,3 +2477,53 @@ fn a_pane_that_prints_for_every_line_typed_never_stalls_the_server() {
     stop(&paths, handle);
     reader.join().unwrap();
 }
+
+/// Closes a Claude Code worker right after the server opened it, within `RESUME_GRACE`: with a
+/// transcript it resumed, without one it started fresh in place of a resume.
+fn close_within_the_grace(transcript: bool) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "closed", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    if transcript {
+        fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    }
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+    let mut ui = connect(
+        &paths.socket,
+        Role::Attach {
+            size: Size { cols: 30, rows: 4 },
+        },
+    );
+    let mut panes = Vec::new();
+    wait_for(&mut ui, &mut panes, id, Some(&PaneStatus::Running));
+    let folder = dir.path().join("closed");
+    let first = if transcript { "resumed" } else { "fresh" };
+    wait_until("the worker never started", || folder.join(first).exists());
+    fs::remove_file(folder.join(first)).unwrap();
+
+    let closed = crate::client::close_flow(&paths.socket, id, PATIENCE);
+
+    assert_eq!(closed.unwrap(), crate::client::Closing::Closed);
+    wait_for(&mut ui, &mut panes, id, None);
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(!folder.join("fresh").exists(), "reopened fresh");
+    assert!(!folder.join("resumed").exists(), "reopened as a resume");
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_resumed_worker_closed_at_once_stays_closed() {
+    close_within_the_grace(true);
+}
+
+#[test]
+fn a_worker_fresh_in_place_of_a_resume_closed_at_once_stays_closed() {
+    close_within_the_grace(false);
+}

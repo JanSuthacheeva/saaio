@@ -32,6 +32,8 @@ All notable changes to saaio are listed here. The format follows
 - A worker or the master stopped before its first message, for example on Claude Code's
   folder-trust question, starts fresh instead of failing with `No conversation found`
   ([ui.md](docs/ui.md#after-a-crash-or-a-reboot)).
+- `saaio remove` or `saaio clear` within a few seconds of a worker reopening no longer opens
+  the worker again and reports its pane as `timed out`.
 - Esc in a Claude Code worker or master ends its turn in saaio too: the spinner stops, the flow
   shows `idle interrupted`, lines queued with `saaio send --type` are typed and `waits turn`
   clears. saaio answers Claude Code's status query and reads its reports (OSC 7501), which
