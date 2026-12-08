@@ -251,7 +251,7 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     let store = Store::at(dir.path().to_path_buf());
     let id = started_flow(&store, dir.path(), "csv", "codex-sign-in");
     let script = dir.path().join("sign-in-codex");
-    executable(
+    warm_executable(
         &script,
         "#!/bin/sh\nprintf '\\033]7501;state=blocked:app=codex:kind=auth\\033\\\\'\nexec cat > /dev/null\n",
     );

@@ -29,6 +29,20 @@ pub fn executable(path: &Path, body: &str) {
     assert!(status.success(), "could not write {}", path.display());
 }
 
+/// Writes an executable script with `executable` and runs it once with no input, so a pane's exec
+/// of it later starts at once: macOS checks a freshly written executable on its first exec,
+/// seconds on a loaded machine. The script must end at the end of its input.
+pub fn warm_executable(path: &Path, body: &str) {
+    executable(path, body);
+    let status = Command::new(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{} failed its warm run", path.display());
+}
+
 /// `name`'s first event: started at 0 in auto mode with the built-in phases.
 pub fn started(name: &str, request: &str) -> Event {
     Event::new(
@@ -142,5 +156,19 @@ mod tests {
         assert_eq!(mode & 0o777, 0o755);
         let output = Command::new(&script).arg("there").output().unwrap();
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "hello there\n");
+    }
+
+    #[test]
+    fn a_warm_script_ran_once_with_no_input() {
+        let dir = TempDir::new().unwrap();
+        let script = dir.path().join("count");
+        let runs = dir.path().join("runs");
+
+        warm_executable(
+            &script,
+            &format!("#!/bin/sh\necho run >> '{}'\nexec cat\n", runs.display()),
+        );
+
+        assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
     }
 }

@@ -17,7 +17,7 @@ use crate::adapter::Adapter;
 use crate::binaries::Binary;
 use crate::config::Agent;
 use crate::event::{Event as LogEvent, EventKind};
-use crate::fixtures::{self, executable};
+use crate::fixtures::{self, executable, warm_executable};
 use crate::id::FlowId;
 use crate::identity;
 use crate::launch::pane::HOSTED;

@@ -82,6 +82,15 @@ the 2 s grace. `quick()`'s 300 ms grace also stalls other tests' fresh stand-ins
 do not assert on; left as it is. No production code is affected: real agents are not freshly
 written files, and the default grace is 30 s. No data.
 
+The build's baseline run found a fourth sibling: `system::tests` probes fresh scripts with a 5 s
+`soon()` deadline, and under the same load `reads_the_first_line_a_tool_prints` and
+`a_tool_that_fails_or_prints_nothing_failed` failed with `left: Failed("no answer in time")`
+(2 of 15 loops beside three suites; three of its tests failed in the first full run). Warming
+does not fit there: those scripts fail, sleep or leave a child on purpose. `soon()` becomes a
+30 s deadline, the limit only a failure reaches; `a_tool_whose_child_keeps_its_output_open_still_answers_in_time`
+leaves a child that sleeps 60 s, past that deadline, so a reader that waited for the end of the
+output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bound goes.
+
 ## Assumptions
 
 - The helper is `fixtures::warm_executable(path, body)`; `executable` stays for scripts that wait
@@ -92,11 +101,13 @@ written files, and the default grace is 30 s. No data.
 
 ## Tasks
 
-- [ ] Add `fixtures::warm_executable` and use it for the Codex sign-in stand-in in
+- [x] Add `fixtures::warm_executable` and use it for the Codex sign-in stand-in in
   `a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls`; before the change
   the reproduction loop fails it with `the sign-in never waited`, after it passes
 - [ ] Use `warm_executable` for the trust stand-in in
   `a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once` and in `stuck_claude`;
   name it in CLAUDE.md's `fixtures.rs` line
+- [ ] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`
+  bound goes; loop them beside three suites and see no `no answer in time`
 - [ ] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
