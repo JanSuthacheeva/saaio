@@ -111,15 +111,32 @@ Claude Code hooks (2.1.300, recorded):
   "description", "agent_type"}]` while background work is in flight, `[]` otherwise (fixture
   `stop_background.json`). Publishing a claude.ai Artifact arms a live subscription that stays
   there as `{"type": "monitor", "status": "running", "description": "live updates for artifact
-  <url> (auto-armed on publish)"}` (2.1.301; fixture `stop_artifact_watch.json`). saaio ignores the
-  list: every main-agent `Stop` records its answer and ends the turn idle or waiting. A long-lived
-  task (a dev server, a PTY, an Artifact watch) never finishes, and a turn that asks waits for the
-  person whatever runs; reading a running task as `delegated` hid such questions from the master.
+  <url> (auto-armed on publish)"}` (2.1.301; fixture `stop_artifact_watch.json`). saaio reads only
+  its subagents (`type: "subagent"`, running or pending): a main-agent `Stop` beside them that asks
+  nothing records its answer and `delegated <their descriptions>` and leaves the session busy
+  (fixture `stop_subagents.json`, 2.1.339). Every other `Stop` ends the turn idle or waiting: a
+  shell or monitor (a dev server, a PTY, an Artifact watch) may never finish, and a turn that asks
+  waits for the person whatever runs. A subagent waiting on its own background shell is listed as
+  that shell, so that `Stop` ends the turn; the hand-back turn after it works again.
+- Since 2.1.339 (at the latest) the Agent tool runs every subagent in the background: its
+  `tool_input` has no `run_in_background`, and PostToolUse returns `{"isAsync": true, "status":
+  "async_launched", "agentId": ...}` at once, so `PreToolUse Agent`'s `delegated` lasts a second.
+  `SubagentStart` and `SubagentStop` hooks exist (with `agent_id`); saaio does not listen to them,
+  since each `Stop` lists what still runs.
 - A subagent's hooks fire with `agent_id` set; a phase skill it starts (`review-changes` in a
   fresh agent) reaches PreToolUse Skill only when the skill exists (an unknown skill is refused
   before any hook).
-- When the background agent finishes, the main agent resumes on its own and its next `Stop`
-  follows; its tool calls in between record `working` again.
+- When a background agent finishes, the main agent resumes on its own: a main-agent
+  `UserPromptSubmit` whose prompt is `<task-notification>...` or `<agent-message from=...>` (the
+  hand-back) begins a turn, and its `Stop` lists what still runs; its tool calls in between record
+  `working` again.
+- OSC 7501 reports stay `state=working` from a turn's end while any background task runs (each
+  task with its own `id=...:title=...` report and a `state=clear` at its end) and go to
+  `state=done`, never `idle`, once all ended (2.1.339), so a busy session beside running subagents
+  never looks like an Esc to `server/program_status.rs`.
+- Codex's `Stop` names no running agents (fixture `codex/stop.json`); `spawn_agent` returns at once
+  and `wait_agent` waits. Whether a Codex turn can end beside running agents and resume on its own
+  is not verified, so a Codex worker's turn always ends at its `Stop`.
 - A command hook with `"asyncRewake": true` runs in the background; when it exits 2, its stderr
   wakes the session as a new turn, shown as "Stop hook feedback". Probed on 2.1.300: on `Stop`
   it woke an idle session at its prompt and is armed again at each turn end; on `SessionStart`
@@ -421,9 +438,9 @@ ancestors and sleeps 170 s (past the 150 s saaio used before):
   reporting saaio keeps on), the UI writes one sequence picked from the environment: OSC 9, OSC 777
   for foot, rxvt and VTE, the bell for Alacritty and Terminal.app; through tmux's passthrough inside
   tmux. `[ui] notify`.
-- **Subagents in the sidebar.** `delegated` shows one foreground subagent's task; background
-  subagents (`run_in_background`) are not counted, so a worker running three in parallel looks merely
-  working. Count every running subagent from the harness's start and stop hooks (Claude Code's
+- **Subagents in the sidebar.** `delegated` names the background subagents a Claude Code turn
+  ended beside; while the turn runs they are not counted, so a worker running three in parallel
+  looks merely working. Count every running subagent from the harness's start and stop hooks (Claude Code's
   subagent hooks, Codex's equivalents), show the count beside the state glyph (`◐ 3`) while any run,
   and list their tasks in the board's detail view.
 - **No messages between workers (decided 2026-10-16).** Each flow keeps its own branch so its work

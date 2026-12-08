@@ -174,7 +174,7 @@ Approved 2026-12-08, with the recommended answer to each open question:
 - [x] `tests/cli/hooks.rs`: a worker Stop beside two running subagents leaves the flow `delegated`
   naming them and the session busy, and its later Stop with `[]` leaves it done (research kind) with
   the busy mark gone
-- [ ] Docs: `docs/flows.md` rows and paragraph, `docs/HANDOVER.md` facts (Stop's subagents read,
+- [x] Docs: `docs/flows.md` rows and paragraph, `docs/HANDOVER.md` facts (Stop's subagents read,
   the hand-back `UserPromptSubmit`, OSC 7501 working until background work ends, Codex's Stop
   names no agents), ROADMAP "Every subagent in the sidebar" Today column, CHANGELOG Fixed line
 - [ ] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, UI in a PTY), start a research
