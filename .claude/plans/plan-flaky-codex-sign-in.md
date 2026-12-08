@@ -107,7 +107,7 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
 - [x] Use `warm_executable` for the trust stand-in in
   `a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once` and in `stuck_claude`;
   name it in CLAUDE.md's `fixtures.rs` line
-- [ ] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`
+- [x] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`
   bound goes; loop them beside three suites and see no `no answer in time`
 - [ ] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
