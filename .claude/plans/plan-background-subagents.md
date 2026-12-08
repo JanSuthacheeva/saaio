@@ -199,3 +199,48 @@ polled each second after ce63657:
 Before the fix the flow read `done` at the first Stop. The `done` at +63.2s is the known edge (Also
 affected): sleeper B waited on its own `sleep 40` shell, so that Stop listed only a shell. The
 hand-back after it ended the flow `done` with the final answer. `saaio --stop` ended the server.
+
+## Review
+
+Isolated review of `main...HEAD` (2026-12-08), against this plan.
+
+**Fixed**
+
+- A worker whose pane exited while its flow was `delegated` stayed `delegated` for good (no
+  blocker, no wake for the master, services never paused): `server/startup.rs`
+  `exited_while_working` checked `Working` only. Rare before, when `delegated` lasted a second; now
+  a turn rests there while subagents run. Shown by a unit test that failed; fixed in a08238f, with
+  `docs/flows.md` and `CLAUDE.md`. Also reflowed an over-long line in `docs/HANDOVER.md`.
+- A flow blocked or waiting after `delegated` kept the subagents' names in `delegate`, which
+  `saaio status` and `--json` printed beside the blocker (reachable through the fix above): `fold`
+  `stop_for` did not clear it. Shown by a fold test that failed; fixed in cfa38c0.
+
+**Open**
+
+- `saaio send --typed` to a worker whose turn is delegated now waits until no subagent runs (the
+  busy mark stays `turn`), where before the early Stop let it type at once. Recommendation: keep;
+  typing beside running subagents was the old misread, and plain `saaio send` messages still wake
+  the worker through `saaio wait`.
+- An Esc at the prompt while background subagents run: the plan's argument rests on Claude Code
+  reporting `working`, never `idle`, until they end; an Esc in that window is not recorded.
+  Recommendation: leave, note it if a run ever shows a stuck `delegated` after an Esc.
+- The known edge stays: a subagent waiting on its own shell is listed as a shell, so that Stop
+  records `idle`/`done` and wakes the master early (the end-to-end run shows it at +63.2s).
+  Recommendation: leave as planned; the ROADMAP subagent-hooks item is the real fix.
+
+**Where to look**
+
+1. `src/adapter/claude_code.rs` `delegated_stop` and `running_subagents`, then `translate`'s Stop
+   arm and `turn`: the one predicate both use, and that a question still wins.
+2. `src/server/startup.rs` `exited_while_working`: the fix above.
+3. `tests/cli/hooks.rs` `a_claude_code_turn_beside_running_subagents_stays_delegated_until_none_runs`:
+   the busy mark across the early and the last Stop.
+
+Routine, can be skimmed: the fixture, the unit test renames, CHANGELOG, ROADMAP, the docs rows.
+
+**Checks**
+
+`cargo test --all-features`, `cargo clippy --all-targets --all-features -- -D warnings` and
+`cargo fmt --check` pass at cfa38c0. `/security-review` ran on `main...HEAD`: no findings. A
+separate agent reviewed a08238f and found the stale delegate; cfa38c0, its fix, was not reviewed
+again (one round).
