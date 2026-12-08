@@ -170,7 +170,7 @@ Approved 2026-12-08:
   `spec.resumes`
 - [x] CHANGELOG Unreleased Fixed line and the docs/ui.md sentence; update CLAUDE.md's adapter
   entry for `transcript.rs`
-- [ ] Add `a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused` and
+- [x] Add `a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused` and
   `a_claude_code_master_fresh_for_want_of_a_transcript_resumes_when_refused` in
   `src/server/tests.rs`: a fake Claude Code whose first command exits 1 at once and whose resume
   touches `resumed`, no transcript; fail today (the worker is blocked, the master stays exited).
@@ -181,7 +181,7 @@ Approved 2026-12-08:
   conversation: true)`, the master through `open_master_as(Start::Resume, true)`, neither armed.
   Unit tests for `unresumed` in `worker_spec` and `MasterRecord::spec`; correct the Assumptions
   line on `claude_home`
-- [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
+- [x] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
   worker begins its first turn instead of `No conversation found`; `sa status` says `working`, not
   `blocked`. Then, in a new scratch repository, answer the master's trust question with "No, exit" and press
