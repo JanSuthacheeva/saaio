@@ -626,6 +626,7 @@ impl Folding {
         }
         self.view.state = state;
         self.view.blocker = Some(text.to_string());
+        self.view.delegate = None;
         self.note(at, format!("{label}: {text}"), tone);
     }
 

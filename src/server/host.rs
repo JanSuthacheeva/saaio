@@ -425,6 +425,8 @@ mod tests {
             cwd: std::env::temp_dir(),
             env: vec![("GREETING".into(), "hi there".into())],
             adapter: None,
+            resumes: false,
+            unresumed: false,
         }
     }
 
@@ -553,6 +555,8 @@ mod tests {
                 cwd: std::env::temp_dir(),
                 env: vec![],
                 adapter: None,
+                resumes: false,
+                unresumed: false,
             })
             .unwrap_err();
 
