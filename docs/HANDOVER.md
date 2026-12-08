@@ -440,9 +440,9 @@ ancestors and sleeps 170 s (past the 150 s saaio used before):
   tmux. `[ui] notify`.
 - **Subagents in the sidebar.** `delegated` names the background subagents a Claude Code turn
   ended beside; while the turn runs they are not counted, so a worker running three in parallel
-  looks merely working. Count every running subagent from the harness's start and stop hooks (Claude Code's
-  subagent hooks, Codex's equivalents), show the count beside the state glyph (`◐ 3`) while any run,
-  and list their tasks in the board's detail view.
+  looks merely working. Count every running subagent from the harness's start and stop hooks
+  (Claude Code's subagent hooks, Codex's equivalents), show the count beside the state glyph (`◐ 3`)
+  while any run, and list their tasks in the board's detail view.
 - **No messages between workers (decided 2026-10-16).** Each flow keeps its own branch so its work
   stays independent and reviewable; workers sending each other messages would couple flows through
   conversations nobody reviews, allow loops (A asks B, B asks A) and hide who decided what. A worker

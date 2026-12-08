@@ -177,8 +177,8 @@ are always on top:
 
 A worker's session that ends with `/exit` ends the flow. When it stops any other way, a crash or a
 closed connection, the flow stays and its row shows `exited`. `C-space r` resumes it, and the next
-server start resumes it automatically. If it exits while the flow is `working`, the flow is
-`blocked` with `agent exited (code N)` and the last lines of its pane.
+server start resumes it automatically. If it exits while the flow is `working` or `delegated`, the
+flow is `blocked` with `agent exited (code N)` and the last lines of its pane.
 
 ## Guided and auto
 
