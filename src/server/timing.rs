@@ -9,7 +9,7 @@ pub struct Timing {
     /// No key into a pane for this long before the server types into it, so nothing lands in the
     /// middle of what the person types there.
     pub quiet: Duration,
-    /// A Codex worker with no first turn this long shows waiting.
+    /// A worker with no first turn this long shows waiting.
     pub first_turn_grace: Duration,
     /// A typed line that began no turn this long lets the next one follow: a command such as
     /// /cost runs no hook.
