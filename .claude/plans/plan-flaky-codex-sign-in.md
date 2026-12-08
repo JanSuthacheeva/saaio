@@ -104,7 +104,7 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
 - [x] Add `fixtures::warm_executable` and use it for the Codex sign-in stand-in in
   `a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls`; before the change
   the reproduction loop fails it with `the sign-in never waited`, after it passes
-- [ ] Use `warm_executable` for the trust stand-in in
+- [x] Use `warm_executable` for the trust stand-in in
   `a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once` and in `stuck_claude`;
   name it in CLAUDE.md's `fixtures.rs` line
 - [ ] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`

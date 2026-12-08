@@ -393,7 +393,7 @@ fn stuck_claude(dir: &Path, lines: &[&str]) -> Agent {
         "#!/bin/sh\nprintf '%s\\r\\n' {}\nexec cat\n",
         quoted.join(" ")
     );
-    executable(&path, &script);
+    warm_executable(&path, &script);
     Agent {
         command: vec![path.display().to_string()],
         prompt: None,
