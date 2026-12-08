@@ -112,7 +112,7 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
 - [x] `a_tool_past_the_deadline_is_killed`: the script sleeps 60 s and the bound is 30 s, so a
   probe that never killed it still fails, without guessing how fast a fresh script starts
   (decided after the review)
-- [ ] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
+- [x] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
 
 ## Review
