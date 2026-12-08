@@ -151,6 +151,12 @@ Approved 2026-12-08:
    with a failure within `RESUME_GRACE` (Claude Code: `Session ID ... is already in use`), the
    server opens it once more as a resume. That resume is not armed, so a second failure blocks
    the flow instead of going back and forth.
+3. Second review, open items 1 (a refused fresh start whose resume fails too shows the resume's
+   output as the blocker) and 2 (a "No, exit" within the grace asks the trust question once more):
+   accepted.
+4. Second review, open item 3 (the fixed grace makes the server tests fail under heavy load):
+   fixed in this branch. `RESUME_GRACE` becomes `Timing.resume_grace` (5 s by default); the
+   tests' `quick()` sets 30 s, as long as their patience.
 
 ## Tasks
 
@@ -181,7 +187,11 @@ Approved 2026-12-08:
   conversation: true)`, the master through `open_master_as(Start::Resume, true)`, neither armed.
   Unit tests for `unresumed` in `worker_spec` and `MasterRecord::spec`; correct the Assumptions
   line on `claude_home`
-- [x] End-to-end: run the reproduction again and see the reopened worker's command line without
+- [ ] Move `RESUME_GRACE` (`src/server.rs`) into `Timing` as `resume_grace` (default 5 s, in
+  `waits_seconds_by_default`); the `Exited` handler reads `self.timing.resume_grace`; `quick()` in
+  `src/server/tests.rs` sets 30 s. Proof: the server tests pass, and the four resume-grace tests
+  pass under a CPU load that failed them before (`yes` processes per core)
+- [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
   worker begins its first turn instead of `No conversation found`; `sa status` says `working`, not
   `blocked`. Then, in a new scratch repository, answer the master's trust question with "No, exit" and press
