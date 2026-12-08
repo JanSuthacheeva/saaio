@@ -26,6 +26,10 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- A Claude Code worker or master whose turn ends while its background subagents still run shows
+  `delegated` with their names, instead of `done` or `idle`, and the master is no longer woken
+  for it; it turns `idle` or `done` once a turn ends with none left running
+  ([flows.md](docs/flows.md#claude-code)).
 - A Claude Code worker whose kind calls a skill you have not installed, such as `ship-feature`,
   no longer waits forever at `working`: `saaio start` sends a built-in prompt that calls no skill
   and says so ([configuration.md](docs/configuration.md#without-matching-skills)).
