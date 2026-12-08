@@ -145,3 +145,45 @@ Tests: every join of a server thread gets the 30 s limit.
 - The real UI in tmux, scratch store, a `yes` master: the prefix, Q, y stops the server
   (`stopping: StopServer from pid ...`, `stopped`), as before.
 - `cargo test --all-features` (1099 lib tests and the CLI tests), clippy and fmt pass.
+
+## Review
+
+Isolated review of `main...4ca50ee` (fix, tests, CHANGELOG, CLAUDE.md). No findings that needed
+a fix; no commits beyond this section.
+
+**Fixed** - nothing.
+
+**Open**
+
+- A muted connection keeps its role, so a muted UI that is no longer the attached one still has
+  Focus, Resize, History and Input handled while it lingers (up to `Timing::linger` plus one
+  `WATCH_EVERY` tick, about 2.5 s). Should a second UI attach in that window while the first still
+  sends, the first could move the focus or resize the panes under the second. Not reachable with
+  the real UI as far as can be seen (it reads on its own thread, so it only stops reading when
+  suspended, and then it sends nothing either), and the plan chose this on purpose (Assumptions).
+  Recommendation: leave it; if it ever matters, handle only StopServer and EndFlows from a muted
+  connection once another UI is attached.
+- Pre-existing, not from this branch: the quit messages in `src/ui/app/keys.rs:172-184` still say
+  "stopped flow ..." from before the rename to saaio (tests in `src/ui/app/tests/dialogs.rs`
+  assert them). Recommendation: a small follow-up that says "stopped saaio ...", with a CHANGELOG
+  Fixed line.
+
+**Where to look**
+
+1. `src/server/conn.rs` `mute` -> `send_to` -> `drop_lingering` -> `drop_conn`: a connection's
+   writing and reading now end separately; check that every path that used to drop at once on a
+   failed write now mutes, and that takeover and refusal still drop at once.
+2. `src/server/outbox.rs` `start`: the writer thread shuts only `Shutdown::Write`, sends
+   `Event::Unwritable`; `drop_conn` is now the only place the reading side is shut.
+3. `src/server/tests.rs` `a_ui_that_hangs_up_right_after_stopserver_stops_the_server`: the socket
+   is judged full by five steady `FIONREAD` looks; if it is not full the test passes without
+   exercising the race, so it can turn weak but not flaky.
+
+Routine, skim: the `joined` swaps at the 19 join sites, `Timing::linger` plumbing, the CHANGELOG
+and CLAUDE.md lines.
+
+**Checks** - `cargo test --all-features`, clippy and fmt passed at 4ca50ee (given; no code changed
+since). Claude Code's security review ran on `main...HEAD`: no findings. Its one side note, a
+muted connection saying Hello and becoming an attached UI with no Outbox, is unreachable: nothing
+is written to a connection before its hello, so none is muted before it, and after it
+`proto::allowed` refuses a second Hello.
