@@ -124,7 +124,7 @@ Tests: every join of a server thread gets the 30 s limit.
   Built differently from the first sketch (a UI that reads to EOF after the server gave up on
   it, then sends StopServer): reading is what keeps the server writing, so that UI never saw
   the end.
-- [ ] Use `joined` in `stop` and at the 18 other join sites; check that
+- [x] Use `joined` in `stop` and at the 18 other join sites; check that
   `a_ui_that_stops_reading_slows_nobody_and_is_dropped` and
   `takes_at_most_16_connections_at_once` still pass unchanged.
 - [ ] CHANGELOG `## [Unreleased]` Fixed: quitting saaio with the prefix, Q, y could leave the
