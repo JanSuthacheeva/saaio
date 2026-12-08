@@ -2527,3 +2527,80 @@ fn a_resumed_worker_closed_at_once_stays_closed() {
 fn a_worker_fresh_in_place_of_a_resume_closed_at_once_stays_closed() {
     close_within_the_grace(false);
 }
+
+/// A fake Claude Code that fails at once both fresh and resumed, adding a line to `runs` in its
+/// folder for each start: `resume` or `fresh`.
+fn fake_claude_code_failing(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-failing");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) echo resume >> runs ;; *) echo fresh >> runs ;; esac\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+fn runs(folder: &Path) -> Vec<String> {
+    fs::read_to_string(folder.join("runs"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_claude_code_worker_refused_fresh_and_resumed_is_blocked() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "refused", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_failing(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let blocked = || {
+        store
+            .events(id)
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::Blocked { .. }))
+            .count()
+    };
+    wait_until("the worker was never blocked", || blocked() > 0);
+    thread::sleep(WATCH_EVERY * 2);
+    let folder = dir.path().join("refused");
+    let runs = runs(&folder);
+    assert_eq!(runs, ["fresh", "resume"]);
+    assert_eq!(blocked(), 1);
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_refused_fresh_and_resumed_stops_there() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_failing(dir.path()));
+
+    wait_until("the master never resumed", || runs(&home).len() >= 2);
+    thread::sleep(WATCH_EVERY * 2);
+    let runs = runs(&home);
+    assert_eq!(runs, ["fresh", "resume"]);
+    stop(&paths, handle);
+}
