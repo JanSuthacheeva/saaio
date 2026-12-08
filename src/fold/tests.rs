@@ -524,6 +524,28 @@ fn a_new_phase_clears_a_blocker_and_a_delegate() {
 }
 
 #[test]
+fn a_stop_while_delegated_lets_the_delegate_go() {
+    let delegated = at(
+        1,
+        EventKind::Delegated {
+            description: "sleeper A, sleeper B".into(),
+        },
+    );
+    let stops = [
+        EventKind::Blocked {
+            reason: "agent exited (code 1)".into(),
+        },
+        EventKind::waiting("Which color?"),
+    ];
+    for stop in stops {
+        let flow = view(&[started(0), delegated.clone(), at(2, stop.clone())], 3);
+
+        assert_ne!(flow.state, State::Delegated, "{stop:?}");
+        assert_eq!(flow.delegate, None, "{stop:?}");
+    }
+}
+
+#[test]
 fn delegated_keeps_what_the_agent_does() {
     let flow = view(
         &[
