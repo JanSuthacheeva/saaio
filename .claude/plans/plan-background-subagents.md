@@ -228,6 +228,8 @@ Isolated review of `main...HEAD` (2026-12-08), against this plan.
   records `idle`/`done` and wakes the master early (the end-to-end run shows it at +63.2s).
   Recommendation: leave as planned; the ROADMAP subagent-hooks item is the real fix.
 
+**Decided** (2026-12-08): all three open items stay as recommended; nothing more to build.
+
 **Where to look**
 
 1. `src/adapter/claude_code.rs` `delegated_stop` and `running_subagents`, then `translate`'s Stop
