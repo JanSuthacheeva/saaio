@@ -144,6 +144,12 @@ ended.
 Approved 2026-12-08:
 
 1. The master's resume (research fix 4) is fixed in the same change.
+2. Review item 1 (an agent whose Claude Code keeps its transcripts outside the server's Claude
+   home, `env CLAUDE_CONFIG_DIR=... claude`): covered in this change. A start that would have
+   resumed but went fresh because no transcript was found is armed like a resume; when it exits
+   with a failure within `RESUME_GRACE` (Claude Code: `Session ID ... is already in use`), the
+   server opens it once more as a resume. That resume is not armed, so a second failure blocks
+   the flow instead of going back and forth.
 
 ## Tasks
 
@@ -163,7 +169,18 @@ Approved 2026-12-08:
   `spec.resumes`
 - [x] CHANGELOG Unreleased Fixed line and the docs/ui.md sentence; update CLAUDE.md's adapter
   entry for `transcript.rs`
-- [x] End-to-end: run the reproduction again and see the reopened worker's command line without
+- [ ] Add `a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused` and
+  `a_claude_code_master_fresh_for_want_of_a_transcript_resumes_when_refused` in
+  `src/server/tests.rs`: a fake Claude Code whose first command exits 1 at once and whose resume
+  touches `resumed`, no transcript; fail today (the worker is blocked, the master stays exited).
+  Then `PaneSpec.unresumed: bool` (would resume, went fresh for want of a conversation, has a
+  resume template), set by `worker_spec` and `MasterRecord::spec`; `PaneState.unresumed:
+  Option<Instant>`, armed by `open_worker` and `open_master`; on an exit with a failure within
+  `RESUME_GRACE` of it, `Server::open_resumed(key)`: a worker through `worker_spec(..,
+  conversation: true)`, the master through `open_master_as(Start::Resume, true)`, neither armed.
+  Unit tests for `unresumed` in `worker_spec` and `MasterRecord::spec`; correct the Assumptions
+  line on `claude_home`
+- [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
   worker begins its first turn instead of `No conversation found`; `sa status` says `working`, not
   `blocked`. Then, in a new scratch repository, answer the master's trust question with "No, exit" and press
