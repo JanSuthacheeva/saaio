@@ -1,5 +1,5 @@
-//! What tests across the crate share: `executable`, `started`, `workspace`, `flow_id`, `flow` and
-//! `Noise`
+//! What tests across the crate share: `executable`, `warm_executable`, `started`, `workspace`,
+//! `flow_id`, `flow` and `Noise`
 
 use std::io::Write;
 use std::path::Path;
