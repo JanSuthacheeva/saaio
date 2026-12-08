@@ -109,5 +109,5 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
   name it in CLAUDE.md's `fixtures.rs` line
 - [x] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`
   bound goes; loop them beside three suites and see no `no answer in time`
-- [ ] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
+- [x] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
