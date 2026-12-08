@@ -348,6 +348,55 @@ fn a_claude_code_turn_that_asks_beside_a_background_task_waits_for_the_person() 
 }
 
 #[test]
+fn a_claude_code_turn_beside_running_subagents_stays_delegated_until_none_runs() {
+    let home = TempDir::new().unwrap();
+    let created = saaio(
+        home.path(),
+        &[
+            "new",
+            "--name",
+            "harness-news",
+            "--request",
+            "what changed in the agent harnesses",
+            "--mode",
+            "auto",
+            "--kind",
+            "research",
+        ],
+    );
+    assert!(created.status.success(), "{}", stdout(&created));
+    let id = id_in(&stdout(&created));
+    let busy = home.path().join(format!("waits/{id}.busy"));
+    let prompt = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"UserPromptSubmit","prompt":"go"}"#;
+    let early = include_str!("../../src/adapter/fixtures/claude-code/stop_subagents.json");
+    let last = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"Stop","last_assistant_message":"Both reports are in.","background_tasks":[]}"#;
+    let flow = || stdout(&saaio(home.path(), &["status", "harness-news", "--json"]));
+
+    hook(home.path(), Some(&id), prompt);
+    assert!(hook(home.path(), Some(&id), early).status.success());
+
+    let delegated = flow();
+    assert!(delegated.contains(r#""state": "delegated""#), "{delegated}");
+    assert!(
+        delegated.contains(r#""delegate": "sleeper A, sleeper B""#),
+        "{delegated}"
+    );
+    assert_eq!(
+        fs::read_to_string(&busy).unwrap(),
+        "turn",
+        "its turn goes on while its subagents run"
+    );
+
+    hook(home.path(), Some(&id), prompt);
+    assert!(hook(home.path(), Some(&id), last).status.success());
+
+    let done = flow();
+    assert!(done.contains(r#""state": "done""#), "{done}");
+    assert!(done.contains("Both reports are in."), "{done}");
+    assert!(!busy.exists(), "idle once no subagent runs");
+}
+
+#[test]
 fn a_codex_master_records_its_session_and_reports_nothing() {
     let home = TempDir::new().unwrap();
     let id = new_flow(home.path(), "shop-221");
@@ -421,7 +470,8 @@ fn a_claude_code_master_turn_beside_running_subagents_stays_delegated() {
     let busy = home.path().join("waits/master.busy");
     let prompt = r#"{"hook_event_name":"UserPromptSubmit","prompt":"status?"}"#;
     let early = r#"{"hook_event_name":"Stop","last_assistant_message":"Watching the workers.","background_tasks":[{"id":"b1","type":"subagent","status":"running","description":"background sleeper"}]}"#;
-    let last = r#"{"hook_event_name":"Stop","last_assistant_message":"All green.","background_tasks":[]}"#;
+    let last =
+        r#"{"hook_event_name":"Stop","last_assistant_message":"All green.","background_tasks":[]}"#;
 
     master_hook(home.path(), prompt);
     master_hook(home.path(), early);

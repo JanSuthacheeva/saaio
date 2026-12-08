@@ -171,7 +171,7 @@ Approved 2026-12-08, with the recommended answer to each open question:
   test expects `None` for `stop_subagents` and `Some(Turn::Ended)` for the asking one; record
   `stop_subagents.json`; then fix `translate` and `turn` through `running_subagents` (the master
   CLI test moved here from the next task, since the fix breaks its old expectation)
-- [ ] `tests/cli/hooks.rs`: a worker Stop beside two running subagents leaves the flow `delegated`
+- [x] `tests/cli/hooks.rs`: a worker Stop beside two running subagents leaves the flow `delegated`
   naming them and the session busy, and its later Stop with `[]` leaves it done (research kind) with
   the busy mark gone
 - [ ] Docs: `docs/flows.md` rows and paragraph, `docs/HANDOVER.md` facts (Stop's subagents read,
