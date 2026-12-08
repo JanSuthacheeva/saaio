@@ -111,3 +111,23 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
   bound goes; loop them beside three suites and see no `no answer in time`
 - [x] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
+
+## Review
+
+Reviewed in an isolated context against this plan, CLAUDE.md and the code the tests drive. The
+branch changes tests and CLAUDE.md only; no production code, stored data or public surface.
+
+- **Fixed** - `src/fixtures.rs`'s module doc listed what tests share without `warm_executable`
+  (3735389, doc only).
+- **Open** - none that block. One question, unproven: `system::tests::a_tool_past_the_deadline_is_killed`
+  still probes a fresh script with a 100 ms deadline and asserts the kill returns within 2 s; if
+  a process held in macOS's first-exec check cannot be reaped at once, it could flake the same way
+  under load. It did not fail in the build's loops; leave it unless it shows up.
+- **Where to look** - `src/fixtures.rs` `warm_executable`: it runs the stand-in once with stdin
+  closed, so it only fits scripts that end at the end of their input (all three callers do); then
+  `src/system.rs` tests: `soon()` at 30 s and the forking child at 60 s, so the probe that waited
+  for the end of the output would fail instead of passing by its deadline. The three one-word
+  swaps in `src/server/tests.rs` and `src/server/tests/program_status.rs` are routine.
+- **Checks** - fmt, clippy and the full test suite passed at 9e9d029; the commits after it change
+  only this plan and a doc comment. No security review tool ran: the diff holds no production
+  code.
