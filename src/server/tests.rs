@@ -518,6 +518,28 @@ fn a_claude_code_worker_with_no_conversation_starts_fresh() {
 }
 
 #[test]
+fn a_claude_code_worker_with_a_transcript_resumes() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "talked", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("talked");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    assert!(!folder.join("fresh").exists());
+    stop(&paths, handle);
+}
+
+#[test]
 fn an_exited_idle_worker_keeps_its_state() {
     let dir = TempDir::new().unwrap();
     let store = Store::at(dir.path().to_path_buf());

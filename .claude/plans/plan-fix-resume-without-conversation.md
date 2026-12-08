@@ -153,7 +153,7 @@ Approved 2026-12-08:
   (it touched `resumed`). Then add `transcript.rs` (moving the peek's `transcript`),
   `Adapter::conversation`, `Server::conversation`, the `conversation` parameter of `worker_spec`
   and `PaneSpec.resumes`, used by `open_worker`
-- [ ] Add `a_claude_code_worker_with_a_transcript_resumes` in `src/server/tests.rs` (a
+- [x] Add `a_claude_code_worker_with_a_transcript_resumes` in `src/server/tests.rs` (a
   `projects/-x/<flow id>.jsonl` in `claude_home`: touches `resumed`), and unit tests for
   `claude_code_kept` (found, missing folder, missing file) and `worker_spec` with `conversation:
   false`

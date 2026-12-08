@@ -446,6 +446,22 @@ mod tests {
     }
 
     #[test]
+    fn starts_a_hosted_worker_fresh_when_its_harness_kept_no_conversation() {
+        let agents = crate::config::builtin_agents();
+        let claude = &agents["claude"];
+        let env = LaunchEnv::default();
+
+        let fresh = worker_spec(&worker(None), claude, &env, true, false).unwrap();
+        let untalked = worker_spec(&worker(Some(HOSTED)), claude, &env, true, false).unwrap();
+        let resumed = worker_spec(&worker(Some(HOSTED)), claude, &env, true, true).unwrap();
+
+        assert_eq!(untalked.argv, fresh.argv);
+        assert!(!untalked.resumes);
+        assert!(resumed.resumes);
+        assert!(resumed.argv.contains(&"--resume".to_string()));
+    }
+
+    #[test]
     fn wires_the_agents_adapter_in_after_the_program_fresh_and_resumed() {
         let agents = crate::config::builtin_agents();
         let mut claude = agents["claude"].clone();
