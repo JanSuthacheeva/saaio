@@ -103,11 +103,12 @@ impl MasterRecord {
         session: Option<SessionId>,
         conversation: bool,
     ) -> Option<PaneSpec> {
-        let start = match start {
-            Start::Resume if (session.is_none() && pane::names_session(agent)) || !conversation => {
-                Start::Fresh
-            }
-            start => start,
+        let wants = start == Start::Resume && (session.is_some() || !pane::names_session(agent));
+        let unresumed = wants && !conversation && agent.resume.is_some();
+        let start = if wants && conversation {
+            start
+        } else {
+            Start::Fresh
         };
         let argv = match start {
             Start::Fresh => pane::agent_argv(agent, "", self.session, MASTER_NAME, ""),
@@ -137,6 +138,7 @@ impl MasterRecord {
                 .collect(),
             adapter: agent.adapter,
             resumes: start == Start::Resume,
+            unresumed,
         })
     }
 }
@@ -238,6 +240,7 @@ mod tests {
             .unwrap();
         assert_eq!(untalked.argv, fresh.argv, "no conversation was kept");
         assert!(resumed.resumes && !untalked.resumes && !fresh.resumes);
+        assert!(untalked.unresumed && !resumed.unresumed && !fresh.unresumed);
         let unresumable = Agent {
             resume: None,
             ..bare.clone()

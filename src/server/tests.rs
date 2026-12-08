@@ -539,6 +539,50 @@ fn a_claude_code_worker_with_a_transcript_resumes() {
     stop(&paths, handle);
 }
 
+/// A fake Claude Code that keeps its transcripts elsewhere: its first command fails at once, as
+/// Claude Code refuses a session id it already used; its resume touches `resumed` in its folder.
+fn fake_claude_code_kept_elsewhere(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-elsewhere");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed; exec cat ;; esac\necho 'Error: Session ID is already in use.'\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+#[test]
+fn a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "elsewhere", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_kept_elsewhere(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("elsewhere");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(
+        !store
+            .events(id)
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Blocked { .. }))
+    );
+    stop(&paths, handle);
+}
+
 #[test]
 fn an_exited_idle_worker_keeps_its_state() {
     let dir = TempDir::new().unwrap();
@@ -1577,6 +1621,26 @@ fn starts_a_claude_code_master_fresh_when_it_kept_no_conversation() {
         home.join("fresh").exists()
     });
     assert!(!home.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_kept_elsewhere(dir.path()));
+
+    wait_until("the master never resumed", || home.join("resumed").exists());
     stop(&paths, handle);
 }
 

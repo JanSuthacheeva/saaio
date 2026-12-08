@@ -126,8 +126,9 @@ ended.
   dashed path: a moved worktree or a changed dashing rule still finds it.
 - An unreadable projects folder (other than missing) counts as a kept conversation, so an I/O
   hiccup never throws away a real one.
-- `claude_home` is the server's `$CLAUDE_CONFIG_DIR` or `~/.claude`; an agent whose command points
-  Claude Code elsewhere is not covered (it falls back to `RESUME_GRACE`).
+- `claude_home` is the server's `$CLAUDE_CONFIG_DIR` or `~/.claude`. An agent whose command points
+  Claude Code elsewhere finds no transcript there and starts fresh; Claude Code refuses the session
+  id it already used, and that failure within `RESUME_GRACE` resumes it after all (decision 2).
 - Tests: the regression tests are server tests over a real socket in `src/server/tests.rs`, with a
   fake agent written by `fixtures::executable` that has `adapter: Some(Adapter::ClaudeCode)`,
   ignores the wiring arguments and touches `resumed` when its arguments hold `--resume`, else

@@ -426,6 +426,7 @@ mod tests {
             env: vec![("GREETING".into(), "hi there".into())],
             adapter: None,
             resumes: false,
+            unresumed: false,
         }
     }
 
@@ -555,6 +556,7 @@ mod tests {
                 env: vec![],
                 adapter: None,
                 resumes: false,
+                unresumed: false,
             })
             .unwrap_err();
 

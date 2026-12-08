@@ -39,6 +39,9 @@ pub struct PaneSpec {
     pub adapter: Option<Adapter>,
     /// True when it resumes a session, so a resume that fails at once starts fresh instead.
     pub resumes: bool,
+    /// True when it would resume but starts fresh, since no conversation to resume was found, so a
+    /// start that fails at once resumes after all (Claude Code keeping its transcripts elsewhere).
+    pub unresumed: bool,
 }
 
 /// The agent's command with {id}, {name}, {prompt}, {request} filled in ({prompt} itself filled
@@ -111,8 +114,9 @@ pub fn worker_spec(
     let space = flow.workspace.as_ref()?;
     let own = SessionId::from(flow.id);
     let session = flow.session.as_ref().map(|session| session.id);
-    let resumes =
-        space.window.is_some() && (session.is_some() || !names_session(agent)) && conversation;
+    let wants = space.window.is_some() && (session.is_some() || !names_session(agent));
+    let resumes = wants && conversation;
+    let unresumed = wants && !conversation && agent.resume.is_some();
     let mut argv = if resumes {
         resume_argv(agent, own, &flow.name, session.unwrap_or(own))?
     } else if flow.is_plain() {
@@ -142,6 +146,7 @@ pub fn worker_spec(
         env: worker_env(flow, space, env),
         adapter: agent.adapter,
         resumes,
+        unresumed,
     })
 }
 
@@ -457,7 +462,18 @@ mod tests {
 
         assert_eq!(untalked.argv, fresh.argv);
         assert!(!untalked.resumes);
-        assert!(resumed.resumes);
+        assert!(
+            untalked.unresumed,
+            "a refused fresh start resumes after all"
+        );
+        assert!(!fresh.unresumed, "never ran: nothing to resume");
+        assert!(resumed.resumes && !resumed.unresumed);
+        let unresumable = Agent {
+            resume: None,
+            ..claude.clone()
+        };
+        let untalked = worker_spec(&worker(Some(HOSTED)), &unresumable, &env, true, false).unwrap();
+        assert!(!untalked.unresumed, "no resume template");
         assert!(resumed.argv.contains(&"--resume".to_string()));
     }
 
