@@ -169,3 +169,43 @@ Approved 2026-12-08:
   `blocked`. Then, in a new scratch repository, answer the master's trust question with "No, exit" and press
   `C-space r`: after "Yes" the master is an empty prompt, not `No conversation found`. End with
   `sa --stop`
+
+## Review
+
+Reviewed 2026-12-08 in an isolated context against `main` (merge base 441e85d), commits e9b7e05..f06b7e1.
+
+**Fixed** - nothing. Every task matches the plan: `transcript.rs`, `Adapter::conversation`,
+`Server::conversation`, the `conversation` parameter of `worker_spec`, `reconcile` and
+`MasterRecord::spec`, `PaneSpec.resumes` arming `RESUME_GRACE` in `open_worker` and `open_master`,
+the three server regression tests, the unit tests, CHANGELOG, docs/ui.md and CLAUDE.md.
+
+**Open**
+
+- A Claude Code agent whose transcripts live outside the server's Claude home (an agent command
+  that sets its own `CLAUDE_CONFIG_DIR`, for example `env CLAUDE_CONFIG_DIR=... claude`) now
+  never resumes: the server's `~/.claude/projects` exists and lacks the transcript, so the worker
+  starts fresh with `--session-id <flow id>` and its first prompt. Claude Code refuses that at
+  once (`Error: Session ID ... is already in use.`, exit 1, checked with 2.1.339), and since the
+  spec no longer counts as a resume there is no `RESUME_GRACE` retry, so the flow is blocked.
+  Before this branch it resumed. The plan's assumption that such an agent "falls back to
+  `RESUME_GRACE`" does not hold. Recommendation: accept for now (the built-in agents inherit the
+  server's environment, so only a custom agent is affected) and add a roadmap or docs note; if it
+  should be covered, arm the grace also for a start that was downgraded from a resume, retrying
+  it as a resume when it exits at once.
+- Minor: `claude_code_kept` reads the projects folder twice (once for the error kind, once in
+  `claude_code`). Harmless; leave.
+
+**Where to look**
+
+1. `src/launch/pane.rs` `worker_spec` and `resume_session`: the one line that now ands in
+   `conversation`, and that the session checked is the one `--resume` would get.
+2. `src/server/panes.rs` `open_worker` and `open_master`: `resumed` (the grace clock) now follows
+   `spec.resumes`, so a fresh start is never retried; `open_worker` still records HOSTED first.
+3. `src/adapter/transcript.rs` `claude_code_kept`: which errors count as a kept conversation.
+
+Routine, skim: the `true, true` argument churn in tests, `reconcile.rs` passing the closure
+through, the peek's move of `transcript`, the docs.
+
+**Checks** - tests and clippy passed at 3640175 (told, not rerun: only docs, CHANGELOG.md,
+CLAUDE.md and the plan changed since); the docs link check passed at 529692e. Claude Code's
+`/security-review` ran on `main...HEAD` in a parallel agent: no findings.
