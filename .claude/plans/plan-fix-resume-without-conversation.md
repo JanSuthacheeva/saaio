@@ -163,7 +163,7 @@ Approved 2026-12-08:
   `spec.resumes`
 - [x] CHANGELOG Unreleased Fixed line and the docs/ui.md sentence; update CLAUDE.md's adapter
   entry for `transcript.rs`
-- [ ] End-to-end: run the reproduction again and see the reopened worker's command line without
+- [x] End-to-end: run the reproduction again and see the reopened worker's command line without
   `--resume` (`-n add-a-hello-script` then the `/design-code` first prompt), and after "Yes" the
   worker begins its first turn instead of `No conversation found`; `sa status` says `working`, not
   `blocked`. Then, in a new scratch repository, answer the master's trust question with "No, exit" and press
