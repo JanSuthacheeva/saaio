@@ -227,3 +227,51 @@ through, the peek's move of `transcript`, the docs.
 **Checks** - tests and clippy passed at 3640175 (told, not rerun: only docs, CHANGELOG.md,
 CLAUDE.md and the plan changed since); the docs link check passed at 529692e. Claude Code's
 `/security-review` ran on `main...HEAD` in a parallel agent: no findings.
+
+### Second review
+
+Reviewed 2026-12-08 in an isolated context against `main`, the whole branch with focus on the
+decision 2 task (9f79d6a..20311f4).
+
+**Fixed**
+
+- A worker closed on purpose (`saaio remove`, `saaio clear`, reconcile) within `RESUME_GRACE` of
+  a resume, or of a fresh start in place of one, exited by SIGHUP, counted as a failed start and
+  was opened again, so `close_flow` timed out (`Closing::TimedOut`, the remove printing the pane
+  as `timed out`). Proven by two server tests that failed with `TimedOut`. The resume half was
+  already on `main`; decision 2 added the second. The retry now runs only when the pane was not
+  closed (`host.status` is None after `exited`). 435a240, with a CHANGELOG Fixed line.
+- Tests only: a fresh start refused, then its resume refused, ends there (worker blocked once,
+  master stays exited), and the master's retry really resumes (`fresh`, then `resume`); the
+  master test fails without `assumed` in `open_master_as`. 3261f88.
+
+The production fix was reviewed again by a fresh agent: no findings.
+
+**Open**
+
+- When the fresh start fails at once for a reason of its own (not a used session id), the resume
+  runs and fails too, and the worker's blocker shows the resume's output (`No conversation
+  found`), not the first error. Recommendation: accept; the first error is in the pane only
+  briefly, but the case needs a Claude Code that exits within 5 s of starting.
+- A person who answers Claude Code's trust question with "No, exit" within 5 s of a fresh start in
+  place of a resume gets the question once more (now as a resume). Not proven (needs the real
+  exit code); harmless, the second "No" ends it. Recommendation: accept.
+- `RESUME_GRACE` is a fixed 5 s constant, not part of `Timing`, so the retry tests depend on a
+  start exiting within 5 s. Under a load average near 80 (other worktrees building) a server test
+  run failed `..._resumes_when_refused` and two unrelated tests; reruns at normal load passed
+  three times. Recommendation: a follow-up that moves the grace into `Timing`, so tests can give
+  it a generous value.
+
+**Where to look**
+
+1. `src/server.rs` `HostEvent::Exited`: the two retries and the new `closed` guard.
+2. `src/server/panes.rs` `open_master_as` and `open_resumed`: neither arms a retry, so a refused
+   resume ends there; `assumed` skips the transcript check.
+3. `src/launch/pane.rs` `worker_spec` and `src/server/master.rs` `spec`: `unresumed` only when a
+   resume was wanted, no conversation was found and a resume template exists.
+
+Routine, skim: `arm`, `PaneState.unresumed`, the `unresumed: false` churn in host tests.
+
+**Checks** - `cargo test --all-features` and clippy passed at 3261f88. Claude Code's
+`/security-review` ran on `main...HEAD` in a parallel agent: no findings. No new end-to-end run:
+the fix is covered over a real socket by `client::close_flow`, the call `saaio remove` makes.
