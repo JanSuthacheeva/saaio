@@ -109,7 +109,10 @@ output fails its `Probe::Version("1.0")` assertion, and its guessed `< 10 s` bou
   name it in CLAUDE.md's `fixtures.rs` line
 - [x] `system::tests`: `soon()` 30 s, the forking script's child sleeps 60 s and the `< 10 s`
   bound goes; loop them beside three suites and see no `no answer in time`
-- [x] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
+- [ ] `a_tool_past_the_deadline_is_killed`: the script sleeps 60 s and the bound is 30 s, so a
+  probe that never killed it still fails, without guessing how fast a fresh script starts
+  (decided after the review)
+- [ ] End-to-end: run the reproduction again (40 runs beside three suites) and see 0 failures; loop
   the two siblings the same way and see 0 failures
 
 ## Review
