@@ -152,7 +152,7 @@ itself, so server.log is one file for good and no lookup can race a name change.
 - [x] Write every line under the lock: `append` and `write` (`write_stderr`); a test
   that a write through a file opened before another writer rotated lands at the start of the
   emptied server.log, with no gap of zeros
-- [ ] Remove `follow`, the `.1` half of `writes_to`, `Server.log` and its call in `serve`; update
+- [x] Remove `follow` and the `.1` half of `writes_to`; `serve` calls `rotate_at` in its place; update
   the doc comments of `open` and `ensure_server`
 - [ ] docs/files.md and CHANGELOG `## [Unreleased]` Fixed
 - [ ] End-to-end: run the whole lib suite three at a time in a loop for 40 runs with the traced

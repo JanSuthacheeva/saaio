@@ -75,32 +75,19 @@ fn rotate(log: &Path, file: &File, cap: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether stderr is server.log: the file at `log`, or at `<log>.1` when another writer moved it
-/// aside before the server looked. A server ensure_server started, not one in a terminal.
+/// Whether stderr is server.log, the file at `log`: a server ensure_server started, not one in a
+/// terminal.
 pub fn writes_to(log: &Path) -> bool {
-    is_stderr(log) || is_stderr(&older(log))
-}
-
-/// Whether stderr is the file at `log`.
-fn is_stderr(log: &Path) -> bool {
     let (Ok(stderr), Ok(file)) = (stderr_meta(), fs::metadata(log)) else {
         return false;
     };
     (stderr.dev(), stderr.ino()) == (file.dev(), file.ino())
 }
 
-/// Points stdout and stderr at `log` (through open, so past `cap` it moves aside first) once
-/// stderr is a file no longer at `log` (another writer moved it to `<log>.1`) or past `cap`.
-/// Nothing when stderr is not a regular file.
-pub fn follow(log: &Path, cap: u64) -> io::Result<()> {
-    let stderr = stderr_meta()?;
-    if !stderr.is_file() || (is_stderr(log) && stderr.len() <= cap) {
-        return Ok(());
-    }
-    let file = open(log, cap)?;
-    rustix::stdio::dup2_stdout(&file)?;
-    rustix::stdio::dup2_stderr(&file)?;
-    Ok(())
+/// Copies `log` to `<log>.1` and empties it when it is past `cap`, through `open`: for the
+/// server, whose stderr it is.
+pub fn rotate_at(log: &Path, cap: u64) -> io::Result<()> {
+    open(log, cap).map(drop)
 }
 
 /// What stderr is: a file, a terminal, a pipe.
@@ -327,9 +314,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let log = dir.path().join("server.log");
 
-        assert!(!is_stderr(&log));
+        assert!(!writes_to(&log));
         fs::write(&log, "").unwrap();
-        assert!(!is_stderr(&log));
+        assert!(!writes_to(&log));
     }
 
     #[test]

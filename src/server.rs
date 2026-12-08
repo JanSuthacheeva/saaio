@@ -297,7 +297,7 @@ impl Server {
             if self.refreshed_at.elapsed() >= WATCH_EVERY {
                 if let Some(log) = &self.log {
                     // An error cannot be logged; the next tick tries again.
-                    let _ = server_log::follow(log, server_log::CAP);
+                    let _ = server_log::rotate_at(log, server_log::CAP);
                 }
                 self.deliver_news();
                 self.refresh();
