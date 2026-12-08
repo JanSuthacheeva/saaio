@@ -56,6 +56,7 @@ fn quick() -> Timing {
         unstarted: Duration::from_secs(30),
         hello: Duration::from_millis(500),
         write: Duration::from_secs(2),
+        linger: PATIENCE,
         // As long as the tests' patience, so a slow machine never mistakes a failed start for the
         // agent's own exit.
         resume_grace: PATIENCE,
@@ -1389,6 +1390,7 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
         )]),
         Timing {
             write: stall,
+            linger: Duration::ZERO,
             ..quick()
         },
         || 0,
@@ -1399,7 +1401,8 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
     };
     let mut stuck = connect(&paths.socket, Role::Attach { size });
 
-    // Dropped once its writer waited `stall` on it: twice when a write got partway first.
+    // Muted once its writer waited `stall` on it (twice when a write got partway first), then
+    // dropped at the server's next look, since it lingers no time.
     let deadline = Instant::now() + 2 * stall + PATIENCE;
     while proto::write_msg(&mut stuck, &ClientMsg::Input(Vec::new())).is_ok() {
         assert!(Instant::now() < deadline, "the stuck ui was never dropped");
@@ -1454,6 +1457,42 @@ fn a_pane_that_prints_without_pause_slows_nobody() {
         );
     }
     stop(&paths, handle);
+}
+
+#[test]
+fn a_ui_that_hangs_up_right_after_stopserver_stops_the_server() {
+    let dir = TempDir::new().unwrap();
+    let flood = vec!["sh".into(), "-c".into(), "exec yes 0123456789abcdef".into()];
+    let (paths, handle) = start_with(
+        dir.path(),
+        Agent {
+            command: flood.clone(),
+            prompt: None,
+            adapter: None,
+            resume: Some(flood),
+        },
+    );
+    let size = Size { cols: 20, rows: 4 };
+    let mut ui = connect(&paths.socket, Role::Attach { size });
+    assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
+
+    // Frames it leaves unread fill its socket, the server's writer waits on it, and the hangup
+    // fails that write at once: as a UI quits with the prefix, Q, y on a busy machine. The pane
+    // changes every frame, so five looks without a byte more mean the socket is full.
+    let (mut unread, mut steady) = (0, 0);
+    wait_until("the server never filled the ui's socket", || {
+        let now = rustix::io::ioctl_fionread(&ui).unwrap();
+        steady = if now > 0 && now == unread {
+            steady + 1
+        } else {
+            0
+        };
+        unread = now;
+        steady == 5
+    });
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    drop(ui);
+    joined(handle);
 }
 
 #[test]
@@ -1831,6 +1870,12 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
     let mut ui = connect(&paths.socket, Role::Attach { size });
     assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    handle.join().unwrap().unwrap();
+}
+
+/// Waits for the server thread to end, at most PATIENCE, and fails if it failed.
+fn joined(handle: thread::JoinHandle<Result<()>>) {
+    wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
 }
 

@@ -108,18 +108,22 @@ Tests: every join of a server thread gets the 30 s limit.
 - A muted connection's messages are all handled as before, not only StopServer and EndFlows: the
   client sent them while the connection worked, and `linger` bounds them.
 - `Timing::linger` defaults to 2 s, like `Timing::write`.
-- The regression test waits for the end of its socket (EOF) instead of sleeping: that is the
-  sign the server stopped writing to it.
+- `a_ui_that_stops_reading_slows_nobody_and_is_dropped` sets `linger: Duration::ZERO`: with
+  `quick()`'s PATIENCE it would wait 30 s more for the drop it asserts.
 
 ## Tasks
 
-- [ ] Add `a_ui_the_server_stopped_writing_to_is_still_heard` in `src/server/tests.rs`: the
-  flooding master of `a_pane_that_prints_without_pause_slows_nobody`, `quick()` with
-  `write: 300 ms`; an attached UI that reads nothing until its socket is full, then reads to
-  EOF (the server gave up on it), then sends StopServer; `joined(handle)` returns. Add `joined`
-  first. Fails today with `the server never stopped` (or a broken pipe on the StopServer
-  write). Then add `Event::Unwritable`, the writer's `Shutdown::Write`, `Conn`'s muted state,
-  `Server::mute`, `Server::drop_lingering` and `Timing::linger`.
+- [x] Add `a_ui_that_hangs_up_right_after_stopserver_stops_the_server` in
+  `src/server/tests.rs`: the flooding master of `a_pane_that_prints_without_pause_slows_nobody`;
+  an attached UI that reads nothing after Welcome until its unread bytes
+  (`rustix::io::ioctl_fionread`) stay the same for five looks (its socket is full: the pane
+  changes every frame), then sends StopServer and hangs up, as the real UI quits;
+  `joined(handle)` returns. Add `joined` first. Fails today with `the server never stopped`
+  (11 of 11 runs). Then add `Event::Unwritable`, the writer's `Shutdown::Write`, `Conn`'s muted
+  state, `Server::mute`, `Server::drop_lingering` and `Timing::linger`.
+  Built differently from the first sketch (a UI that reads to EOF after the server gave up on
+  it, then sends StopServer): reading is what keeps the server writing, so that UI never saw
+  the end.
 - [ ] Use `joined` in `stop` and at the 18 other join sites; check that
   `a_ui_that_stops_reading_slows_nobody_and_is_dropped` and
   `takes_at_most_16_connections_at_once` still pass unchanged.
