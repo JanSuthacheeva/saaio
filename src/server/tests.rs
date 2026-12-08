@@ -355,7 +355,8 @@ fn a_codex_worker_that_never_starts_a_turn_waits_once() {
             .filter(|event| {
                 matches!(
                     &event.kind,
-                    EventKind::Waiting { question, .. } if question == super::startup::STALLED_START
+                    EventKind::Waiting { question, .. }
+                        if question.starts_with(super::startup::STALLED_START)
                 )
             })
             .count()
@@ -364,6 +365,106 @@ fn a_codex_worker_that_never_starts_a_turn_waits_once() {
     thread::sleep(WATCH_EVERY * 2);
     assert_eq!(stalls(), 1, "once");
 
+    stop(&paths, handle);
+}
+
+/// The questions of the stalled-start Waitings in a flow's log.
+fn stall_questions(store: &Store, id: FlowId) -> Vec<String> {
+    store
+        .events(id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Waiting { question, .. }
+                if question.starts_with(super::startup::STALLED_START) =>
+            {
+                Some(question)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Claude Code worker that shows `lines` and then reads its input, never running a hook.
+fn stuck_claude(dir: &Path, lines: &[&str]) -> Agent {
+    let path = dir.join("fake-claude");
+    let quoted: Vec<String> = lines.iter().map(|line| format!("'{line}'")).collect();
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\r\\n' {}\nexec cat\n",
+        quoted.join(" ")
+    );
+    executable(&path, &script);
+    Agent {
+        command: vec![path.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::ClaudeCode),
+        resume: None,
+    }
+}
+
+/// What Claude Code shows after a first prompt naming a command it does not know.
+const UNKNOWN_COMMAND: &[&str] = &[
+    "\u{23fa} Unknown command: /nosuchcommand",
+    "",
+    "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}",
+    "\u{276f}",
+    "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}",
+    "  status one",
+    "  status two",
+];
+
+#[test]
+fn a_claude_code_worker_that_never_starts_a_turn_waits_once_with_its_screen() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "stalled", "claude-code");
+    let claude = stuck_claude(dir.path(), UNKNOWN_COMMAND);
+    let agents = BTreeMap::from([("claude-code".to_string(), claude)]);
+    // The screen is read off the pane's own thread, which a loaded machine may run late.
+    let timing = Timing {
+        first_turn_grace: Duration::from_secs(2),
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+
+    wait_until("the start never stalled", || {
+        !stall_questions(&store, id).is_empty()
+    });
+    thread::sleep(WATCH_EVERY * 2);
+    let questions = stall_questions(&store, id);
+    assert_eq!(questions.len(), 1, "once: {questions:?}");
+    assert!(
+        questions[0].contains("Unknown command: /nosuchcommand"),
+        "{}",
+        questions[0]
+    );
+
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_turn_that_began_never_stalls() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "began", "claude-code");
+    let claude = stuck_claude(dir.path(), &["working"]);
+    let agents = BTreeMap::from([("claude-code".to_string(), claude)]);
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let waiter = Waiter::Flow(id);
+
+    wait_until("the worker never opened", || store.agent(id).is_some());
+    store.set_busy(&waiter, Busy::Turn).unwrap();
+    thread::sleep(grace + WATCH_EVERY * 2);
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
+    store.set_busy(&waiter, Busy::Idle).unwrap();
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
     stop(&paths, handle);
 }
 

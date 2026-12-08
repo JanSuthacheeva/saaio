@@ -104,7 +104,8 @@ merge request still finishes the flow. Only the steps stay `○───○─�
 the state where the phase label would be: `starting` while working, `idle`, `waiting`.
 
 A first prompt that calls a skill you have not installed is not. Claude Code answers a slash
-command it does not know with `Unknown command` and runs no turn, so the worker would wait forever.
+command it does not know with `Unknown command` and runs no turn, so the worker would do nothing
+until saaio shows it `waiting` 30 seconds later.
 So `saaio start` first looks for the kind's skill where Claude Code finds skills: `~/.claude` (or
 `$CLAUDE_CONFIG_DIR`), the repository's `.claude` and installed plugins. When it is missing, the
 worker gets a built-in prompt that calls no skill, and `saaio start` says so:
