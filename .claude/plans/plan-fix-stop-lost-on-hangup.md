@@ -127,7 +127,7 @@ Tests: every join of a server thread gets the 30 s limit.
 - [x] Use `joined` in `stop` and at the 18 other join sites; check that
   `a_ui_that_stops_reading_slows_nobody_and_is_dropped` and
   `takes_at_most_16_connections_at_once` still pass unchanged.
-- [ ] CHANGELOG `## [Unreleased]` Fixed: quitting saaio with the prefix, Q, y could leave the
+- [x] CHANGELOG `## [Unreleased]` Fixed: quitting saaio with the prefix, Q, y could leave the
   server and its sessions running when the machine was busy. Add this plan to CLAUDE.md's plan
   list; describe the muted connection in `docs/HANDOVER.md` where connections are dropped, if
   it says how.
