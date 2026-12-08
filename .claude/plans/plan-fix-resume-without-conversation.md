@@ -287,3 +287,39 @@ Routine, skim: `arm`, `PaneState.unresumed`, the `unresumed: false` churn in hos
 **Checks** - `cargo test --all-features` and clippy passed at 3261f88. Claude Code's
 `/security-review` ran on `main...HEAD` in a parallel agent: no findings. No new end-to-end run:
 the fix is covered over a real socket by `client::close_flow`, the call `saaio remove` makes.
+
+### Third review
+
+Reviewed 2026-12-08 in an isolated context against `main`, the whole branch with focus on
+decisions 3 and 4 (41aaafc..56a737b: `RESUME_GRACE` moved into `Timing.resume_grace`).
+
+**Fixed**
+
+- CLAUDE.md's `timing.rs` entry listed what `Timing` holds without the new grace. dce132f.
+
+Nothing else: the `Exited` handler reads `self.timing.resume_grace` with the same `closed` and
+exit-code guards; the default stays 5 s (pinned by `waits_seconds_by_default`); every other
+`Timing` literal in the tests spreads `..quick()`, so all server tests get the 30 s grace; no
+`RESUME_GRACE` is left in code or docs outside this plan's history. No test relies on a resumed
+start failing after the grace, so the longer test grace hides nothing. `cargo fmt --check` passes.
+
+**Open**
+
+- The end-to-end task is unticked again (41aaafc reset it for decision 4). The change keeps the
+  default and only renames where it lives, so the earlier run (20311f4) still describes the
+  behaviour. Recommendation: tick it with a note that 20311f4's run stands, or rerun it once
+  before the merge request if a fresh proof is wanted.
+- Decision 4's proof has no red run: the plan says so honestly. Recommendation: accept; the tests
+  now measure against their own patience by construction.
+
+**Where to look**
+
+1. `src/server.rs` `HostEvent::Exited`: the grace now comes from `self.timing`.
+2. `src/server/tests.rs` `quick()`: `resume_grace: PATIENCE`, which every server test inherits.
+
+Routine, skim: `timing.rs`'s field and default, the doc comments naming `Timing::resume_grace`.
+
+**Checks** - `cargo test --all-features` and clippy passed at 56a737b (told, not rerun: only
+CLAUDE.md and this plan changed since). Claude Code's `/security-review` ran on
+`4220f63..56a737b` in a parallel agent: no findings. The fixes were documentation only, so no
+second review of them was needed.
