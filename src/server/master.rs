@@ -131,6 +131,7 @@ impl MasterRecord {
                 .chain(pane::shared_env(env))
                 .collect(),
             adapter: agent.adapter,
+            resumes: start == Start::Resume,
         })
     }
 }

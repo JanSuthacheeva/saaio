@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use crate::adapter::transcript;
 use crate::id::{FlowId, SessionId};
 use crate::view::FlowView;
 
@@ -63,7 +64,7 @@ pub fn transcript_of(
         .and_then(|session| session.transcript.as_ref());
     match reported {
         Some(path) => codex::rollout(codex_home, path).map(|file| (file, Format::Codex)),
-        None => claude::transcript(claude_home, SessionId::from(flow.id))
+        None => transcript::claude_code(claude_home, SessionId::from(flow.id))
             .map(|file| (file, Format::Claude)),
     }
 }

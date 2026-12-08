@@ -11,9 +11,10 @@ use super::host::HostEvent;
 use super::master::{Instructions, Start};
 use super::reconcile::{self, Wanted};
 use super::{ConnId, Event, Server};
+use crate::adapter::Adapter;
 use crate::event::{Event as LogEvent, EventKind};
 use crate::fold;
-use crate::id::FlowId;
+use crate::id::{FlowId, SessionId};
 use crate::identity;
 use crate::launch::pane::{self, HOSTED, PROOF_ENV, PaneSpec};
 use crate::launch::worktree;
@@ -30,6 +31,12 @@ impl Server {
         self.trust
             .as_ref()
             .is_some_and(|trust| trust.covers(&trust_root(space)))
+    }
+
+    /// Whether the harness kept `session`'s conversation, so it can resume; an agent without an
+    /// adapter resumes as it always did.
+    fn conversation(&self, adapter: Option<Adapter>, session: SessionId) -> bool {
+        adapter.is_none_or(|adapter| adapter.conversation(&self.claude_home, session))
     }
 
     /// Re-folds when the store changed, reconciles, sends Board and Panes to the attached UI.
@@ -62,6 +69,7 @@ impl Server {
             &self.config,
             &self.env,
             &|space| self.trusts(space),
+            &|adapter, session| self.conversation(adapter, session),
         );
         let panes_change = wanted != Wanted::default();
         self.apply(wanted);
@@ -204,7 +212,7 @@ impl Server {
         let Some(space) = self.flow(id).and_then(|flow| flow.workspace.clone()) else {
             return;
         };
-        let resumes = space.window.is_some();
+        let resumes = spec.resumes;
         let recorded = space.window.as_deref() != Some(HOSTED);
         if recorded {
             let hosted = EventKind::from(Workspace {
@@ -270,7 +278,8 @@ impl Server {
                 .fail(key, format!("no agent named {}", space.agent));
             return;
         };
-        match pane::worker_spec(&flow, agent, &self.env, self.trusts(space)) {
+        let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
+        match pane::worker_spec(&flow, agent, &self.env, self.trusts(space), kept) {
             Some(spec) => self.open_worker(spec),
             None => self.host.fail(key, reconcile::unopenable(name)),
         }
@@ -310,7 +319,10 @@ impl Server {
         let spec = self
             .config
             .agent(Some(&space.agent))
-            .and_then(|(_, agent)| pane::worker_spec(&flow, agent, &self.env, trusted));
+            .and_then(|(_, agent)| {
+                let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
+                pane::worker_spec(&flow, agent, &self.env, trusted, kept)
+            });
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
         {

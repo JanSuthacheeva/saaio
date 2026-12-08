@@ -109,6 +109,7 @@ fn start_timed(
         theme: Some(dir.join("config/theme.toml")),
         cwd: std::env::current_dir().unwrap(),
         trust: Some(trust_in(dir)),
+        claude_home: dir.join("claude"),
     };
     let thread_paths = paths.clone();
     let store = Store::at(dir.to_path_buf());
@@ -455,6 +456,64 @@ fn a_failed_resume_retries_fresh_before_blocking() {
             .count(),
         0
     );
+    stop(&paths, handle);
+}
+
+/// A fake Claude Code that touches `resumed` in its folder when it resumes, else `fresh`.
+fn fake_claude_code(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed ;; *) touch fresh ;; esac\nexec cat\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+/// A flow whose worker ran once in saaio ui: its window is HOSTED.
+fn hosted_flow(store: &Store, dir: &Path, name: &str, agent: &str) -> FlowId {
+    let id = started_flow(store, dir, name, agent);
+    store
+        .append(
+            id,
+            &LogEvent::new(
+                2,
+                EventKind::Workspace {
+                    path: dir.join(name).display().to_string(),
+                    branch: Some(format!("flow/{name}")),
+                    slot: Some(1),
+                    window: Some(HOSTED.into()),
+                    agent: agent.into(),
+                    base: None,
+                },
+            ),
+        )
+        .unwrap();
+    id
+}
+
+#[test]
+fn a_claude_code_worker_with_no_conversation_starts_fresh() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    hosted_flow(&store, dir.path(), "untrusted", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("untrusted");
+    wait_until("the worker never started fresh", || {
+        folder.join("fresh").exists()
+    });
+    assert!(!folder.join("resumed").exists());
     stop(&paths, handle);
 }
 

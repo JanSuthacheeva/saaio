@@ -37,6 +37,8 @@ pub struct PaneSpec {
     pub env: Vec<(String, String)>,
     /// The harness the session is followed through, as it was when it opened.
     pub adapter: Option<Adapter>,
+    /// True when it resumes a session, so a resume that fails at once starts fresh instead.
+    pub resumes: bool,
 }
 
 /// The agent's command with {id}, {name}, {prompt}, {request} filled in ({prompt} itself filled
@@ -95,19 +97,22 @@ pub fn resume_argv(
 /// either way with the agent's adapter wired in right after the program. A plain session starts
 /// without a prompt and gets the adapter's plain wiring. A harness that picks its own session
 /// resumes by the one its hooks reported, and starts again when it never reported one (it had no
-/// turn); a Claude Code worker's session is named after its flow. Codex trusts the
-/// folder only when the person `trusted` its repository. None when the flow has no workspace, or
-/// must resume and the agent has no resume template.
+/// turn); a Claude Code worker's session is named after its flow. It starts again too when its
+/// harness kept no `conversation` to resume (Claude Code stopped before its first message, on its
+/// folder-trust question). Codex trusts the folder only when the person `trusted` its repository.
+/// None when the flow has no workspace, or must resume and the agent has no resume template.
 pub fn worker_spec(
     flow: &FlowView,
     agent: &Agent,
     env: &LaunchEnv,
     trusted: bool,
+    conversation: bool,
 ) -> Option<PaneSpec> {
     let space = flow.workspace.as_ref()?;
     let own = SessionId::from(flow.id);
     let session = flow.session.as_ref().map(|session| session.id);
-    let resumes = space.window.is_some() && (session.is_some() || !names_session(agent));
+    let resumes =
+        space.window.is_some() && (session.is_some() || !names_session(agent)) && conversation;
     let mut argv = if resumes {
         resume_argv(agent, own, &flow.name, session.unwrap_or(own))?
     } else if flow.is_plain() {
@@ -136,7 +141,15 @@ pub fn worker_spec(
         cwd: PathBuf::from(&space.path),
         env: worker_env(flow, space, env),
         adapter: agent.adapter,
+        resumes,
     })
+}
+
+/// The session a worker resumes: the one its harness reported, else its flow's own.
+pub fn resume_session(flow: &FlowView) -> SessionId {
+    flow.session
+        .as_ref()
+        .map_or(SessionId::from(flow.id), |session| session.id)
 }
 
 /// True when the agent resumes by the session its harness picked, not by saaio's flow id.
@@ -359,19 +372,19 @@ mod tests {
         let mut fix = worker(None);
         fix.prompt = Some("/ship-fix {request} ({name})".into());
 
-        let spec = worker_spec(&fix, &agents["claude"], &env, true).unwrap();
+        let spec = worker_spec(&fix, &agents["claude"], &env, true, true).unwrap();
         assert_eq!(
             spec.argv.last().map(String::as_str),
             Some("/ship-fix SHOP-217 add CSV export (shop-217)")
         );
-        let old = worker_spec(&worker(None), &agents["codex"], &env, true).unwrap();
+        let old = worker_spec(&worker(None), &agents["codex"], &env, true, true).unwrap();
         assert_eq!(
             old.argv.last().map(String::as_str),
             Some("$ship-feature SHOP-217 add CSV export"),
             "a flow from before kinds: the feature kind's for its agent"
         );
         fix.workspace.as_mut().unwrap().window = Some(HOSTED.into());
-        let resumed = worker_spec(&fix, &agents["claude"], &env, true).unwrap();
+        let resumed = worker_spec(&fix, &agents["claude"], &env, true, true).unwrap();
         assert!(
             !resumed.argv.iter().any(|part| part.contains("ship-fix")),
             "a resume asks nothing"
@@ -388,7 +401,7 @@ mod tests {
         let claude = &unwired;
         let env = LaunchEnv::default();
 
-        let fresh = worker_spec(&worker(None), claude, &env, true).unwrap();
+        let fresh = worker_spec(&worker(None), claude, &env, true, true).unwrap();
         assert_eq!(fresh.key, PaneKey::Flow(fixtures::flow_id("7f3c")));
         assert_eq!(fresh.cwd, PathBuf::from("/repo/.saaio/worktrees/shop-217"));
         assert_eq!(
@@ -414,7 +427,7 @@ mod tests {
             "SAAIO_SLOT and the rest, as the hooks get them"
         );
 
-        let resumed = worker_spec(&worker(Some(HOSTED)), claude, &env, true).unwrap();
+        let resumed = worker_spec(&worker(Some(HOSTED)), claude, &env, true, true).unwrap();
         assert_eq!(
             resumed.argv,
             strings(&[
@@ -425,7 +438,7 @@ mod tests {
                 &own("7f3c").to_string()
             ])
         );
-        let old_tmux = worker_spec(&worker(Some("@12")), claude, &env, true).unwrap();
+        let old_tmux = worker_spec(&worker(Some("@12")), claude, &env, true, true).unwrap();
         assert_eq!(
             old_tmux.argv, resumed.argv,
             "a tmux worker already took its id"
@@ -442,8 +455,8 @@ mod tests {
             ..LaunchEnv::default()
         };
 
-        let fresh = worker_spec(&worker(None), &claude, &env, true).unwrap();
-        let resumed = worker_spec(&worker(Some(HOSTED)), &claude, &env, true).unwrap();
+        let fresh = worker_spec(&worker(None), &claude, &env, true, true).unwrap();
+        let resumed = worker_spec(&worker(Some(HOSTED)), &claude, &env, true, true).unwrap();
 
         for spec in [&fresh, &resumed] {
             assert_eq!(spec.argv[0], "claude");
@@ -482,7 +495,7 @@ mod tests {
             ),
         ] {
             for flow in flows {
-                let spec = worker_spec(&flow, &agents[agent], &env, true).unwrap();
+                let spec = worker_spec(&flow, &agents[agent], &env, true, true).unwrap();
                 assert!(
                     spec.argv.iter().any(|arg| arg.contains(told)),
                     "{agent}: {:?}",
@@ -533,12 +546,14 @@ mod tests {
             &codex,
             &env,
             true,
+            true,
         );
         assert_eq!(
             resumed.unwrap().argv,
             strings(&["codex", "resume", SESSION])
         );
-        let never_ran = worker_spec(&codex_worker(Some(HOSTED), None), &codex, &env, true).unwrap();
+        let never_ran =
+            worker_spec(&codex_worker(Some(HOSTED), None), &codex, &env, true, true).unwrap();
         assert_eq!(
             never_ran.argv,
             strings(&["codex", "ship-feature SHOP-217 add CSV export"]),
@@ -547,7 +562,7 @@ mod tests {
         let mut plain = codex_worker(Some(HOSTED), None);
         plain.mode = Mode::Plain;
         assert_eq!(
-            worker_spec(&plain, &codex, &env, true).unwrap().argv,
+            worker_spec(&plain, &codex, &env, true, true).unwrap().argv,
             strings(&["codex"])
         );
     }
@@ -561,11 +576,12 @@ mod tests {
             ..LaunchEnv::default()
         };
 
-        let fresh = worker_spec(&codex_worker(None, None), codex, &env, true).unwrap();
+        let fresh = worker_spec(&codex_worker(None, None), codex, &env, true, true).unwrap();
         let resumed = worker_spec(
             &codex_worker(Some(HOSTED), Some(session())),
             codex,
             &env,
+            true,
             true,
         )
         .unwrap();
@@ -580,7 +596,7 @@ mod tests {
             assert_eq!(spec.argv[1..=wiring.len()], wiring[..]);
         }
         assert_eq!(resumed.argv[wiring.len() + 1..], ["resume", SESSION]);
-        let untrusted = worker_spec(&codex_worker(None, None), codex, &env, false).unwrap();
+        let untrusted = worker_spec(&codex_worker(None, None), codex, &env, false, true).unwrap();
         assert!(
             !untrusted
                 .argv
@@ -634,7 +650,7 @@ mod tests {
             Some(Path::new("/Users/jan/scratch")),
         );
 
-        let fresh = worker_spec(&scratch(None), claude, &env, true).unwrap();
+        let fresh = worker_spec(&scratch(None), claude, &env, true, true).unwrap();
         let mut expected = vec![claude.command[0].clone()];
         expected.extend(wiring.clone());
         expected.extend(
@@ -659,7 +675,7 @@ mod tests {
             "no SAAIO_SLOT, SAAIO_WORKTREE or SAAIO_REPO"
         );
 
-        let resumed = worker_spec(&scratch(Some(HOSTED)), claude, &env, true).unwrap();
+        let resumed = worker_spec(&scratch(Some(HOSTED)), claude, &env, true, true).unwrap();
         let mut expected = vec![claude.command[0].clone()];
         expected.extend(wiring);
         expected.extend(strings(&[
@@ -702,10 +718,13 @@ mod tests {
         };
         let env = LaunchEnv::default();
 
-        assert!(worker_spec(&worker(None), &agent, &env, true).is_some());
-        assert_eq!(worker_spec(&worker(Some(HOSTED)), &agent, &env, true), None);
+        assert!(worker_spec(&worker(None), &agent, &env, true, true).is_some());
+        assert_eq!(
+            worker_spec(&worker(Some(HOSTED)), &agent, &env, true, true),
+            None
+        );
         let mut bare = worker(None);
         bare.workspace = None;
-        assert_eq!(worker_spec(&bare, &agent, &env, true), None);
+        assert_eq!(worker_spec(&bare, &agent, &env, true, true), None);
     }
 }

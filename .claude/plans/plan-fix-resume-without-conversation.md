@@ -92,8 +92,11 @@ is exactly what `--resume` needs. This also covers flows from before the fix, wi
 - `pane::worker_spec(flow, agent, env, trusted: bool, conversation: bool) -> Option<PaneSpec>`:
   `resumes = space.window.is_some() && (session.is_some() || !names_session(agent)) &&
   conversation`. `reopen_worker` and `open_fresh` (which already clears `window`) pass
-  `self.conversation(agent.adapter, own session)`; the session is `flow.session`'s id, else the
-  flow's own (`SessionId::from(flow.id)`).
+  `self.conversation(agent.adapter, pane::resume_session(&flow))`; `pane::resume_session(flow) ->
+  SessionId` is `flow.session`'s id, else the flow's own (`SessionId::from(flow.id)`).
+  `reconcile::reconcile`, which opens every worker a new server finds, gets `conversation: &dyn
+  Fn(Option<Adapter>, SessionId) -> bool` beside `trusted`, and `refresh` passes
+  `Server::conversation`.
 - `PaneSpec` gets `resumes: bool`, set by `worker_spec` and `MasterRecord::spec`.
   `open_worker` sets `resumed` (the `RESUME_GRACE` clock) from `spec.resumes` instead of
   `space.window.is_some()`, and `open_master` from `spec.resumes` instead of `start ==
@@ -144,7 +147,7 @@ Approved 2026-12-08:
 
 ## Tasks
 
-- [ ] Add `ServerPaths.claude_home` (set in `cli/commands/server.rs` and the test harness), then
+- [x] Add `ServerPaths.claude_home` (set in `cli/commands/server.rs` and the test harness), then
   `a_claude_code_worker_with_no_conversation_starts_fresh` in `src/server/tests.rs`: a flow with
   window HOSTED, no transcript in `claude_home`; fails today with `the worker never started fresh`
   (it touched `resumed`). Then add `transcript.rs` (moving the peek's `transcript`),
