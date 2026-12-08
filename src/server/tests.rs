@@ -2664,10 +2664,13 @@ fn a_claude_code_worker_refused_fresh_and_resumed_is_blocked() {
     let id = hosted_flow(&store, dir.path(), "refused", "fake-claude");
     fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
     let claude = fake_claude_code_failing(dir.path());
-    let (paths, handle) = start_with_agents(
-        dir.path(),
-        BTreeMap::from([("fake-claude".to_string(), claude)]),
-    );
+    // Both starts fail at once, long before saaio calls a start that began no turn stalled.
+    let timing = Timing {
+        first_turn_grace: PATIENCE,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("fake-claude".to_string(), claude)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
 
     let blocked = || {
         store
