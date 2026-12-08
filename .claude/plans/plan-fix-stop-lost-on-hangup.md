@@ -131,7 +131,17 @@ Tests: every join of a server thread gets the 30 s limit.
   server and its sessions running when the machine was busy. Add this plan to CLAUDE.md's plan
   list; describe the muted connection in `docs/HANDOVER.md` where connections are dropped, if
   it says how.
-- [ ] End-to-end: rerun `scratch_reading_ui_quits_right_after_stop_server` (re-added, then
+- [x] End-to-end: rerun `scratch_reading_ui_quits_right_after_stop_server` (re-added, then
   removed) with `stress.sh` 24 x 4 under 64 hogs: 0 of 96 hang; and
   `a_pane_that_prints_without_pause_slows_nobody` with the reader delayed 4 s after StopServer
   (temporary): it stops. Then `cargo test --all-features`, clippy and fmt pass.
+
+## End-to-end result
+
+- `scratch_reading_ui_quits_right_after_stop_server`, 24 at once x 4 rounds under 64 hogs: 96 of
+  96 pass (95 of 96 hung before).
+- `a_pane_that_prints_without_pause_slows_nobody` with the reader delayed 4 s after
+  StopServer: passes in 6 s (hung before).
+- The real UI in tmux, scratch store, a `yes` master: the prefix, Q, y stops the server
+  (`stopping: StopServer from pid ...`, `stopped`), as before.
+- `cargo test --all-features` (1099 lib tests and the CLI tests), clippy and fmt pass.
