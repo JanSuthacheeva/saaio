@@ -103,12 +103,15 @@ itself, so server.log is one file for good and no lookup can race a name change.
   unlock and return the file. The `moved` loop goes: the file at the path never changes.
   A copy that fails leaves the log only longer, as a failed rename does today.
 - Lines written without the lock between the copy and the truncate would be lost, so every
-  writer writes under the lock: a new `append_locked(file: &File, cap, bytes)` (name free) takes
-  the flock on its own descriptor, rotates when past `cap`, writes, unlocks; `append` and the
-  server's `write` (stderr, which is server.log in a server `ensure_server` started) go through
-  it. A lock the file system refuses is no lock, as now.
+  writer writes under the lock: `append` opens the log, and under its flock rotates and writes;
+  the server's `write` goes through `write_stderr(bytes: &[u8])`, which takes the flock on a
+  duplicate of stderr (server.log in a server `ensure_server` started) around the write. The
+  panic hook writes its line and backtrace in one such write. A lock the file system refuses is
+  no lock, as now. (Built so instead of one `append_locked(file, cap, bytes)`: the server's
+  stderr has no path to rotate through, so the server rotates on its tick, below.)
 - `follow` and the `.1` half of `writes_to` go: the server's stderr stays server.log across
-  every rotation, and rotation happens in `write` when the server alone fills it. `Server.log`
+  every rotation; when the server alone fills it, its tick rotates it through
+  `rotate_at(log, cap)` (`open` with the file dropped) where it called `follow`. `Server.log`
   (`src/server.rs:261`) and its `follow` call at `src/server.rs:300` go with them; `writes_to`
   becomes `is_stderr(log)` if anything still needs it.
 - `ensure_server` (`src/client.rs:380`) keeps calling `open`, which rotates before the server
@@ -146,7 +149,7 @@ itself, so server.log is one file for good and no lookup can race a name change.
   twice through `open`, the first file kept; fails today with `assertion left == right failed`
   on the inodes of the kept file and server.log), then rotate by copy and truncate in
   `open_with`, the `moved` loop removed
-- [ ] Write every line under the lock: `append_locked`, used by `append` and `write`; a test
+- [x] Write every line under the lock: `append` and `write` (`write_stderr`); a test
   that a write through a file opened before another writer rotated lands at the start of the
   emptied server.log, with no gap of zeros
 - [ ] Remove `follow`, the `.1` half of `writes_to`, `Server.log` and its call in `serve`; update

@@ -32,13 +32,18 @@ pub fn open(log: &Path, cap: u64) -> io::Result<File> {
 
 /// `open`, taking the lock with `lock`.
 fn open_with(log: &Path, cap: u64, lock: impl Fn(&File) -> io::Result<()>) -> io::Result<File> {
-    let file = private::options()
+    let file = append_to(log)?;
+    locked(&file, lock, |file| rotate(log, file, cap))?;
+    Ok(file)
+}
+
+/// `log` opened to append (and read, to copy it aside), created when missing.
+fn append_to(log: &Path) -> io::Result<File> {
+    private::options()
         .create(true)
         .read(true)
         .append(true)
-        .open(log)?;
-    locked(&file, lock, |file| rotate(log, file, cap))?;
-    Ok(file)
+        .open(log)
 }
 
 /// Runs `then` under the lock `lock` takes on `file`; a lock the file system refuses is no lock.
@@ -118,13 +123,33 @@ pub fn line(at_ms: u64, offset_secs: i64, pid: u32, text: &str) -> String {
 /// Writes a line to stderr, which is server.log in a server ensure_server started.
 pub fn write(now: u64, text: &str) {
     let line = line(now, text::local_offset_secs(), process::id(), text) + "\n";
-    let _ = io::stderr().write_all(line.as_bytes());
+    write_stderr(line.as_bytes());
 }
 
-/// Appends a line to `log` through `open`, for a process that is not the server (saaio --stop).
+/// Writes `bytes` to stderr under its flock, so another writer never empties server.log between
+/// copying it aside and this write.
+fn write_stderr(bytes: &[u8]) {
+    match io::stderr().as_fd().try_clone_to_owned() {
+        Ok(stderr) => {
+            let _ = locked(&File::from(stderr), File::lock, |mut file| {
+                file.write_all(bytes)
+            });
+        }
+        Err(_) => {
+            let _ = io::stderr().write_all(bytes);
+        }
+    }
+}
+
+/// Appends a line to `log` under its flock, rotating it first, for a process that is not the
+/// server (saaio --stop).
 pub fn append(log: &Path, now: u64, text: &str) -> io::Result<()> {
     let line = line(now, text::local_offset_secs(), process::id(), text) + "\n";
-    open(log, CAP)?.write_all(line.as_bytes())
+    let file = append_to(log)?;
+    locked(&file, File::lock, |mut file| {
+        rotate(log, file, CAP)?;
+        file.write_all(line.as_bytes())
+    })
 }
 
 /// From now on a panic in any thread writes its line and backtrace, then ends the process (exit
@@ -132,11 +157,8 @@ pub fn append(log: &Path, now: u64, text: &str) -> io::Result<()> {
 pub fn exit_on_panic(clock: fn() -> u64) {
     std::panic::set_hook(Box::new(move |info| {
         let message = info.payload_as_str().unwrap_or("a panic without a message");
-        write(
-            clock(),
-            &panic_text(thread::current().name(), info.location(), message),
-        );
-        let _ = writeln!(io::stderr(), "{}", Backtrace::force_capture());
+        let text = panic_text(thread::current().name(), info.location(), message);
+        write(clock(), &format!("{text}\n{}", Backtrace::force_capture()));
         process::exit(101);
     }));
 }
@@ -214,6 +236,37 @@ mod tests {
             "y".repeat(11)
         );
         assert_eq!(fs::read_to_string(&log).unwrap(), "fresh\n");
+    }
+
+    #[test]
+    fn a_write_after_another_writer_emptied_the_log_lands_at_its_start() {
+        let dir = TempDir::new().unwrap();
+        let log = dir.path().join("server.log");
+        let mut kept = open(&log, 10).unwrap();
+        write!(kept, "{}", "x".repeat(11)).unwrap();
+
+        drop(open(&log, 10).unwrap());
+        writeln!(kept, "after").unwrap();
+
+        assert_eq!(fs::read_to_string(&log).unwrap(), "after\n");
+    }
+
+    #[test]
+    fn appends_only_once_no_other_writer_holds_the_log() {
+        let dir = TempDir::new().unwrap();
+        let log = dir.path().join("server.log");
+        let holder = open(&log, CAP).unwrap();
+        holder.lock().unwrap();
+
+        thread::scope(|scope| {
+            let appending = scope.spawn(|| append(&log, 0, "line").unwrap());
+            thread::sleep(std::time::Duration::from_millis(100));
+            assert_eq!(fs::read_to_string(&log).unwrap(), "");
+            holder.unlock().unwrap();
+            appending.join().unwrap();
+        });
+
+        assert!(fs::read_to_string(&log).unwrap().ends_with("] line\n"));
     }
 
     #[test]
