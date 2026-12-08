@@ -177,8 +177,25 @@ Approved 2026-12-08, with the recommended answer to each open question:
 - [x] Docs: `docs/flows.md` rows and paragraph, `docs/HANDOVER.md` facts (Stop's subagents read,
   the hand-back `UserPromptSubmit`, OSC 7501 working until background work ends, Codex's Stop
   names no agents), ROADMAP "Every subagent in the sidebar" Today column, CHANGELOG Fixed line
-- [ ] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, UI in a PTY), start a research
+- [x] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, UI in a PTY), start a research
   flow whose Claude Code worker starts two background subagents (`sleep 20`, `sleep 40`) and ends
   its turn; `saaio status --json` shows `"state": "delegated"` with both descriptions in
   `delegate` until both finish, then `"state": "done"` with the final answer; end with
   `SAAIO_HOME=<store> saaio --stop`
+
+## End-to-end result
+
+Scratch store, UI in a PTY, Claude Code 2.1.339 (Haiku) as a research worker, `saaio status --json`
+polled each second after ce63657:
+
+    + 1.1s  working
+    +40.4s  delegated  sleeper A, sleeper B   "Both sleeper subagents are started in the background ..."
+    +48.8s  working                           (hand-back: sleeper B's agent stopped beside its shell)
+    +49.8s  delegated  sleeper A
+    +62.2s  working                           (hand-back: sleeper A done)
+    +63.2s  done                              "Sleeper A reported done. Sleeper B has not reported yet ..."
+    +87.0s  done       "all done"
+
+Before the fix the flow read `done` at the first Stop. The `done` at +63.2s is the known edge (Also
+affected): sleeper B waited on its own `sleep 40` shell, so that Stop listed only a shell. The
+hand-back after it ended the flow `done` with the final answer. `saaio --stop` ended the server.
