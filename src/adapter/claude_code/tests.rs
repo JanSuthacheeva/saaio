@@ -136,20 +136,32 @@ fn of_a_subagents_events_only_a_phase_skill_counts() {
 }
 
 #[test]
-fn a_turn_ends_whatever_runs_in_the_background() {
-    let sleeping = "The sleeper is still running.";
+fn a_turn_beside_running_subagents_is_delegated_to_them() {
+    let running = "Both sleeper agents are running in the background.";
     assert_eq!(
-        events("stop_background"),
+        events("stop_subagents"),
         vec![
             EventKind::Answer {
-                text: sleeping.into()
+                text: running.into()
             },
-            EventKind::Idle {
-                note: sleeping.into()
+            EventKind::Delegated {
+                description: "sleeper A, sleeper B".into()
             }
         ]
     );
-    let mut asking = fixture("stop_background");
+    let mut pending = fixture("stop_background");
+    pending["background_tasks"][0]["status"] = json!("pending");
+    assert_eq!(
+        translate(&pending, &phases()).last(),
+        Some(&EventKind::Delegated {
+            description: "background sleeper".into()
+        })
+    );
+}
+
+#[test]
+fn a_turn_that_asks_beside_running_subagents_waits_for_the_person() {
+    let mut asking = fixture("stop_subagents");
     let question = "Which color do you prefer, red or blue?";
     asking["last_assistant_message"] = json!(question);
     assert_eq!(
@@ -160,6 +172,38 @@ fn a_turn_ends_whatever_runs_in_the_background() {
             },
             waiting(question)
         ]
+    );
+}
+
+#[test]
+fn a_turn_ends_beside_shells_and_monitors_which_may_never_finish() {
+    let sleeping = "The sleeper is still running.";
+    let mut shell = fixture("stop_background");
+    shell["background_tasks"] = json!([{
+        "id": "b8k2x9q1p",
+        "type": "shell",
+        "status": "running",
+        "description": "Start the dev server",
+        "command": "npm run dev"
+    }]);
+    assert_eq!(
+        translate(&shell, &phases()),
+        vec![
+            EventKind::Answer {
+                text: sleeping.into()
+            },
+            EventKind::Idle {
+                note: sleeping.into()
+            }
+        ]
+    );
+    let mut finished = fixture("stop_background");
+    finished["background_tasks"][0]["status"] = json!("completed");
+    assert_eq!(
+        translate(&finished, &phases()).last(),
+        Some(&EventKind::Idle {
+            note: sleeping.into()
+        })
     );
     let link = "https://claude.ai/artifact/CUmbqod2Bv8mGRtioXWRH7";
     assert_eq!(
@@ -347,7 +391,19 @@ fn a_prompt_or_compaction_begins_a_turn_and_a_stop_or_its_end_leaves_it_idle() {
     assert_eq!(turn(&fixture("post_compact")), Some(Turn::Idle));
     assert_eq!(turn(&fixture("stop")), Some(Turn::Ended));
     assert_eq!(turn(&fixture("stop_artifact_watch")), Some(Turn::Ended));
-    assert_eq!(turn(&fixture("stop_background")), Some(Turn::Ended));
+    assert_eq!(turn(&fixture("stop_background")), None);
+    assert_eq!(
+        turn(&fixture("stop_subagents")),
+        None,
+        "its subagents still run"
+    );
+    let mut asking = fixture("stop_subagents");
+    asking["last_assistant_message"] = json!("Which color do you prefer, red or blue?");
+    assert_eq!(
+        turn(&asking),
+        Some(Turn::Ended),
+        "a question ends it for the person"
+    );
     assert_eq!(turn(&fixture("subagent_bash")), None);
     assert_eq!(turn(&fixture("pre_write")), None);
     assert_eq!(events("pre_compact"), vec![]);

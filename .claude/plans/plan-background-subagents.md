@@ -164,15 +164,16 @@ Approved 2026-12-08, with the recommended answer to each open question:
 
 ## Tasks
 
-- [ ] Add unit tests in `src/adapter/claude_code/tests.rs` replacing
+- [x] Add unit tests in `src/adapter/claude_code/tests.rs` replacing
   `a_turn_ends_whatever_runs_in_the_background`: `stop_subagents` -> `[Answer, Delegated {
   "sleeper A, sleeper B" }]` (fails today with `left: [Answer, Idle { .. }]`), a shell-only and the
   artifact-watch Stop -> `[Answer, Idle]`, a subagent Stop that asks -> `[Answer, Waiting]`; the turn
   test expects `None` for `stop_subagents` and `Some(Turn::Ended)` for the asking one; record
-  `stop_subagents.json`; then fix `translate` and `turn` through `running_subagents`
+  `stop_subagents.json`; then fix `translate` and `turn` through `running_subagents` (the master
+  CLI test moved here from the next task, since the fix breaks its old expectation)
 - [ ] `tests/cli/hooks.rs`: a worker Stop beside two running subagents leaves the flow `delegated`
   naming them and the session busy, and its later Stop with `[]` leaves it done (research kind) with
-  the busy mark gone; the master test expects `delegated` in `master.turn`
+  the busy mark gone
 - [ ] Docs: `docs/flows.md` rows and paragraph, `docs/HANDOVER.md` facts (Stop's subagents read,
   the hand-back `UserPromptSubmit`, OSC 7501 working until background work ends, Codex's Stop
   names no agents), ROADMAP "Every subagent in the sidebar" Today column, CHANGELOG Fixed line

@@ -415,15 +415,26 @@ fn a_claude_code_master_keeps_where_its_turn_stands() {
 }
 
 #[test]
-fn a_claude_code_master_turn_ends_beside_a_background_task() {
+fn a_claude_code_master_turn_beside_running_subagents_stays_delegated() {
     let home = TempDir::new().unwrap();
     let turn = home.path().join("waits/master.turn");
-    let stop = r#"{"hook_event_name":"Stop","last_assistant_message":"Watching the workers.","background_tasks":[{"id":"b1","type":"subagent","status":"running","description":"background sleeper"}]}"#;
+    let busy = home.path().join("waits/master.busy");
+    let prompt = r#"{"hook_event_name":"UserPromptSubmit","prompt":"status?"}"#;
+    let early = r#"{"hook_event_name":"Stop","last_assistant_message":"Watching the workers.","background_tasks":[{"id":"b1","type":"subagent","status":"running","description":"background sleeper"}]}"#;
+    let last = r#"{"hook_event_name":"Stop","last_assistant_message":"All green.","background_tasks":[]}"#;
 
-    master_hook(home.path(), stop);
+    master_hook(home.path(), prompt);
+    master_hook(home.path(), early);
+
+    let delegated = fs::read_to_string(&turn).unwrap();
+    assert!(delegated.contains(r#""state":"delegated""#), "{delegated}");
+    assert!(busy.exists(), "its turn goes on while the subagent runs");
+
+    master_hook(home.path(), last);
 
     let idle = fs::read_to_string(&turn).unwrap();
     assert!(idle.contains(r#""state":"idle""#), "{idle}");
+    assert!(!busy.exists());
 }
 
 #[test]
