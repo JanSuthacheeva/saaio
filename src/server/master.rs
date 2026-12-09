@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Adapter;
 use crate::config::Agent;
 use crate::default_file::DefaultFile;
 use crate::id::SessionId;
@@ -135,6 +136,7 @@ impl MasterRecord {
             env: [(pane::MASTER_ENV.to_string(), "1".to_string())]
                 .into_iter()
                 .chain(pane::shared_env(env))
+                .chain(agent.adapter.map(Adapter::waiter_env).unwrap_or_default())
                 .collect(),
             adapter: agent.adapter,
             resumes: start == Start::Resume,
@@ -295,6 +297,14 @@ mod tests {
                     .iter()
                     .any(|arg| arg == crate::adapter::MASTER_OPENING),
                 "Claude Code wakes itself"
+            );
+            assert!(
+                spec.env.contains(&(
+                    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP".to_string(),
+                    crate::adapter::claude_code::WAKE_CAP.to_string()
+                )),
+                "{:?}",
+                spec.env
             );
         }
     }

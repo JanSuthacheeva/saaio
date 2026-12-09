@@ -165,6 +165,18 @@ impl Adapter {
         }
     }
 
+    /// The environment a session with a waiter runs in: Claude Code's wake cap raised to
+    /// `claude_code::WAKE_CAP`; nothing for Codex, which wakes by typing.
+    pub fn waiter_env(self) -> Vec<(String, String)> {
+        match self {
+            Adapter::ClaudeCode => vec![(
+                claude_code::WAKE_CAP_ENV.to_string(),
+                claude_code::WAKE_CAP.to_string(),
+            )],
+            Adapter::Codex => Vec::new(),
+        }
+    }
+
     /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
     /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
     /// session resumes only by the one its hooks recorded at its first turn.
@@ -441,6 +453,21 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         assert_eq!(Adapter::Codex.plain_wiring(exe, None), codex::hooks(exe));
         assert!(!Adapter::Codex.wakes_itself());
         assert!(Adapter::ClaudeCode.wakes_itself());
+    }
+
+    #[test]
+    fn lets_a_claude_code_session_wake_past_its_default_cap() {
+        assert_eq!(
+            Adapter::ClaudeCode.waiter_env(),
+            [(
+                "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP".to_string(),
+                claude_code::WAKE_CAP.to_string()
+            )]
+        );
+        assert!(
+            Adapter::Codex.waiter_env().is_empty(),
+            "Codex has no waiter"
+        );
     }
 
     #[test]

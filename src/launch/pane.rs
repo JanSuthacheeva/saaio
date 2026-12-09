@@ -129,11 +129,13 @@ pub fn worker_spec(
             .unwrap_or_else(|| Kind::feature().prompt_for(agent, true));
         agent_argv(agent, &prompt, own, &flow.name, &flow.request)
     };
+    let mut vars = worker_env(flow, space, env);
     if let Some(adapter) = agent.adapter {
         let folder = trusted.then_some(Path::new(&space.path));
         let wiring = if flow.is_plain() {
             adapter.plain_wiring(&env.flow_exe, folder)
         } else {
+            vars.extend(adapter.waiter_env());
             adapter.wiring(&env.flow_exe, folder, space.base.as_deref())
         };
         let at = 1.min(argv.len());
@@ -143,7 +145,7 @@ pub fn worker_spec(
         key: PaneKey::Flow(flow.id),
         argv,
         cwd: PathBuf::from(&space.path),
-        env: worker_env(flow, space, env),
+        env: vars,
         adapter: agent.adapter,
         resumes,
         unresumed,
@@ -501,6 +503,36 @@ mod tests {
             &resumed.argv[7..],
             strings(&["--resume", &own("7f3c").to_string()])
         );
+    }
+
+    #[test]
+    fn raises_the_wake_cap_of_a_worker_with_a_waiter() {
+        let agents = crate::config::builtin_agents();
+        let env = LaunchEnv::default();
+        let cap = (
+            "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP".to_string(),
+            crate::adapter::claude_code::WAKE_CAP.to_string(),
+        );
+        let mut plain = worker(Some(HOSTED));
+        plain.mode = Mode::Plain;
+
+        let claude = worker_spec(&worker(None), &agents["claude"], &env, true, true).unwrap();
+        let resumed =
+            worker_spec(&worker(Some(HOSTED)), &agents["claude"], &env, true, true).unwrap();
+        let codex = worker_spec(
+            &codex_worker(None, None),
+            &agents["codex"],
+            &env,
+            true,
+            true,
+        )
+        .unwrap();
+        let own = worker_spec(&plain, &agents["claude"], &env, true, true).unwrap();
+
+        assert!(claude.env.contains(&cap), "{:?}", claude.env);
+        assert!(resumed.env.contains(&cap), "{:?}", resumed.env);
+        assert!(!codex.env.contains(&cap), "Codex has no waiter");
+        assert!(!own.env.contains(&cap), "a plain session has no waiter");
     }
 
     #[test]

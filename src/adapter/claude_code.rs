@@ -31,6 +31,13 @@ const WAIT_TIMEOUT_SECS: u64 = 604_800;
 /// The events that arm a session's waiter: its start (the master starts without a prompt) and
 /// every turn end.
 const WAIT_EVENTS: [&str; 2] = ["SessionStart", "Stop"];
+/// How many wakes in a row a waiter gets before Claude Code holds its news for the next prompt
+/// (Claude Code's own cap since 2.1.333 is 8). Finite, so a `saaio wait` that keeps failing with
+/// exit 2 does not wake the session forever.
+pub const WAKE_CAP: u32 = 100;
+const _: () = assert!(WAKE_CAP > 8, "past Claude Code's own cap");
+/// The environment variable that sets WAKE_CAP.
+pub const WAKE_CAP_ENV: &str = "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP";
 /// plan-progress's report tool, whose answers carry the plan's task counts.
 const PLAN_PROGRESS_TOOL: &str = "mcp__plan-progress__report";
 /// How a Stop's background_tasks name a subagent: it finishes, unlike a shell or a monitor.

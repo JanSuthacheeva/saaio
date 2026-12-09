@@ -140,7 +140,7 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
 
 ## Tasks
 
-- [ ] Add `waiter_env` tests in `src/adapter.rs` and a worker and master env test in
+- [x] Add `waiter_env` tests in `src/adapter.rs` and a worker and master env test in
   `src/launch/pane.rs` and `src/server/master.rs` (fail today: no `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`
   in the spec's env), then add `WAKE_CAP`, `Adapter::waiter_env` and wire it into `worker_spec` and
   `MasterRecord::spec`
