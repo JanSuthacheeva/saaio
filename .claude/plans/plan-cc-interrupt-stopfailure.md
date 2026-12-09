@@ -210,3 +210,41 @@ Blocked after a failure.
 - [x] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
 - [x] Docs, CLAUDE.md, HANDOVER, CHANGELOG (Unreleased) and the background-agents plan's Esc note
 - [x] End-to-end: scratch store, `saaio start` a Claude Code worker; Esc mid-turn alone and beside a background agent; a failed turn against a local server answering 429; check the board, `saaio status`, and that a master message still wakes the worker after each; `saaio --stop`
+
+## Review
+
+Reviewed 2026-12-09 in a fresh context against `a8f07ac..HEAD`.
+
+### Fixed
+
+- `claude_code::turn`'s doc had a 140-column line, and HANDOVER's Esc note ran past the wrap;
+  both wrapped (b0ce8a7, comments and docs only).
+
+### Open
+
+- A turn the waiter woke that ends on an Esc leaves no waiter until the next Stop, so a master
+  message sent after that Esc does not wake the worker (Call chains 4, as built). Recommendation:
+  add it to ROADMAP.md (Planned soon) or find an event after an Esc whose waiter Claude Code
+  honours; not a blocker, since the person at the pane just pressed Esc.
+- Claude Code 2.1.295 to 2.1.334 no longer record an Esc (accepted in Decision; documented in
+  flows.md and troubleshooting.md). Recommendation: keep.
+- `a_failed_claude_code_turn_is_left_to_its_stop_failure_hook` asserts nothing happened after a
+  fixed sleep; it would also pass if the server never read the report. Recommendation: keep; the
+  Codex test beside it, with the same stand-in, proves the report is read.
+
+### Where to look
+
+1. `src/adapter/claude_code.rs` `translate` and `turn`: the two new arms and `failure`, then
+   `WAIT_EVENTS` and its comment on why Interrupt arms no waiter.
+2. `src/server/program_status.rs` `failed_turn`: the gate on `hooks_failed_turn`, and that
+   removing the Esc rule leaves Codex untouched (it has its own Interrupt hook).
+3. `tests/cli/hooks.rs`: the four new end-to-end hook tests, the Esc beside a subagent one first.
+
+Routine, skim: fixtures, `adapter.rs` rename, `codex.rs` constant, docs, CHANGELOG, `system.rs`
+test deadline.
+
+### Checks
+
+fmt, clippy and tests passed at 9f9bc21; after b0ce8a7 (comments only) fmt and clippy pass. The
+security review ran on `a8f07ac..HEAD` and found nothing; it reviewed by hand rather than through
+the command's own steps.
