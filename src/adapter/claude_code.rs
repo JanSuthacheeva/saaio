@@ -6,17 +6,18 @@ use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::{created_merge_request, tool_call};
-use crate::adapter::{Adapter, Turn, cut};
+use crate::adapter::{Adapter, INTERRUPTED, Turn, cut};
 use crate::event::{Choice, EventKind, Question};
 use crate::workflow::Workflow;
 
 /// The hook events saaio listens to.
-const EVENTS: [&str; 8] = [
+const EVENTS: [&str; 9] = [
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
     "PermissionRequest",
     "Stop",
+    "Interrupt",
     "SessionEnd",
     "PreCompact",
     "PostCompact",
@@ -209,6 +210,9 @@ pub fn translate(payload: &Value, workflow: &Workflow) -> Vec<EventKind> {
             });
             kinds
         }
+        "Interrupt" => vec![EventKind::Idle {
+            note: INTERRUPTED.to_string(),
+        }],
         "SessionEnd" if payload["reason"] == "prompt_input_exit" => vec![EventKind::Ended],
         _ => Vec::new(),
     }
@@ -242,8 +246,8 @@ fn questions(input: &Value) -> Vec<Question> {
 /// A prompt or a compaction begins a turn, a Stop ends it unless background subagents still run
 /// and it asks nothing (Claude Code resumes it with a hand-back prompt when one finishes; a shell or
 /// monitor may never finish, a question waits for the person), the compaction's end leaves it at
-/// its prompt with no Stop; a subagent's (agent_id set) are not the session's. Claude Code runs no
-/// hook on an Esc.
+/// its prompt with no Stop, as does an interrupt (an Esc, whoever and however); a subagent's
+/// (agent_id set) are not the session's.
 pub fn turn(payload: &Value) -> Option<Turn> {
     if payload.get("agent_id").is_some() {
         return None;
@@ -252,7 +256,7 @@ pub fn turn(payload: &Value) -> Option<Turn> {
         "UserPromptSubmit" | "PreCompact" => Some(Turn::Began),
         "Stop" if delegated_stop(payload).is_some() => None,
         "Stop" => Some(Turn::Ended),
-        "PostCompact" => Some(Turn::Idle),
+        "PostCompact" | "Interrupt" => Some(Turn::Idle),
         _ => None,
     }
 }

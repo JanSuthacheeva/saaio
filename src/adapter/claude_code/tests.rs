@@ -411,6 +411,25 @@ fn a_prompt_or_compaction_begins_a_turn_and_a_stop_or_its_end_leaves_it_idle() {
 }
 
 #[test]
+fn an_interrupt_leaves_the_turn_idle_however_it_came() {
+    let interrupted = vec![EventKind::Idle {
+        note: INTERRUPTED.to_string(),
+    }];
+    assert_eq!(events("interrupt"), interrupted, "an Esc mid-answer");
+    assert_eq!(
+        events("interrupt_dialog"),
+        interrupted,
+        "an Esc on a dialog"
+    );
+    assert_eq!(turn(&fixture("interrupt")), Some(Turn::Idle));
+    assert_eq!(turn(&fixture("interrupt_dialog")), Some(Turn::Idle));
+    let mut subagent = fixture("interrupt");
+    subagent["agent_id"] = json!("a939a6772fbea50e7");
+    assert_eq!(translate(&subagent, &phases()), vec![]);
+    assert_eq!(turn(&subagent), None, "not the session's turn");
+}
+
+#[test]
 fn ignores_events_and_shapes_it_does_not_know() {
     let phases = phases();
     assert_eq!(translate(&json!({}), &phases), vec![]);
