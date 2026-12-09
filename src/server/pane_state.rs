@@ -14,6 +14,9 @@ pub(super) struct PaneState {
     pub(super) adapter: Option<Adapter>,
     /// When it was resumed, so a resume that fails at once starts fresh instead.
     pub(super) resumed: Option<Instant>,
+    /// When it started fresh in place of a resume for want of a conversation, so a start that
+    /// fails at once resumes after all.
+    pub(super) unresumed: Option<Instant>,
     /// The connections waiting for it to close.
     pub(super) closing: Vec<ConnId>,
     /// When it last got a key from the person, so typed news waits until they pause.
@@ -28,17 +31,21 @@ pub(super) struct PaneState {
     /// The program's last status report (OSC 7501); None until it sends one, after a `clear`
     /// and in a pane reopened since.
     pub(super) status: Option<Report>,
+    /// A turn began in it since it opened, as its busy mark said once; never stalled then.
+    pub(super) began: bool,
 }
 
 static UNTOUCHED: PaneState = PaneState {
     adapter: None,
     resumed: None,
+    unresumed: None,
     closing: Vec::new(),
     typed_at: None,
     opened_at: None,
     line_at: None,
     dismissed: None,
     status: None,
+    began: false,
 };
 
 impl Server {

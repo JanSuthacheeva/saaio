@@ -2,8 +2,9 @@
 
 use std::collections::HashSet;
 
+use crate::adapter::Adapter;
 use crate::config::Config;
-use crate::id::FlowId;
+use crate::id::{FlowId, SessionId};
 use crate::launch::pane::{self, LaunchEnv, PaneSpec};
 use crate::proto::PaneKey;
 use crate::view::{FlowView, Workspace};
@@ -23,7 +24,8 @@ pub fn unopenable(name: &str) -> String {
 
 /// Opens every unfinished flow with a workspace not in known; closes worker panes whose flow is gone;
 /// failed: flows it cannot build a spec for (unknown agent, no resume template), with the reason.
-/// `trusted` says whether the person trusts a workspace's repository.
+/// `trusted` says whether the person trusts a workspace's repository, `conversation` whether an
+/// agent's harness kept a session's conversation to resume.
 pub fn reconcile(
     flows: &[FlowView],
     open: &[PaneKey],
@@ -31,6 +33,7 @@ pub fn reconcile(
     config: &Config,
     env: &LaunchEnv,
     trusted: &dyn Fn(&Workspace) -> bool,
+    conversation: &dyn Fn(Option<Adapter>, SessionId) -> bool,
 ) -> Wanted {
     let mut wanted = Wanted::default();
     for flow in flows {
@@ -47,7 +50,8 @@ pub fn reconcile(
                 .push((key, format!("no agent named {}", space.agent)));
             continue;
         };
-        match pane::worker_spec(flow, agent, env, trusted(space)) {
+        let kept = conversation(agent.adapter, pane::resume_session(flow));
+        match pane::worker_spec(flow, agent, env, trusted(space), kept) {
             Some(spec) => wanted.open.push(spec),
             None => wanted.failed.push((key, unopenable(name))),
         }
@@ -127,6 +131,7 @@ mod tests {
             &config(),
             &LaunchEnv::default(),
             &|_| true,
+            &|_, _| true,
         );
 
         assert_eq!(keys(&wanted), vec![worker("new"), worker("hosted")]);
@@ -147,6 +152,7 @@ mod tests {
             &config(),
             &LaunchEnv::default(),
             &|_| true,
+            &|_, _| true,
         );
         assert_eq!(keys(&wanted), vec![worker("pr")]);
     }
@@ -166,6 +172,7 @@ mod tests {
             &config(),
             &LaunchEnv::default(),
             &|_| true,
+            &|_, _| true,
         );
 
         assert_eq!(wanted, Wanted::default());
@@ -182,6 +189,7 @@ mod tests {
             &config(),
             &LaunchEnv::default(),
             &|_| true,
+            &|_, _| true,
         );
 
         assert_eq!(wanted.close, vec![worker("removed")]);
@@ -203,6 +211,7 @@ mod tests {
             &config(),
             &LaunchEnv::default(),
             &|_| true,
+            &|_, _| true,
         );
 
         assert_eq!(keys(&wanted), vec![worker("fresh-aider")]);

@@ -421,6 +421,8 @@ With `adapter = "claude-code"`, saaio passes its hooks with `--settings`:
 | the end of a turn | `waiting <the question>` when the last line asks one, else `delegated <their descriptions>` while background subagents still run, else `idle <the last sentence>`. A background shell or monitor (a dev server, an Artifact watch) does not keep the turn open: it may never finish. The closing message, up to 4000 characters, becomes the flow's `answer`. |
 | Esc during a turn | `idle interrupted` |
 | a turn that failed | `blocked turn failed: see its pane` |
+| a dialog before the first turn, such as the folder-trust question | `waiting`, saying what it needs and the dialog's message |
+| no first turn 30 seconds after launch, such as an unknown first command | `waiting no turn began after launch: see its pane`, with the pane's last lines |
 | `/exit` | `ended` |
 
 Claude Code runs no hook on Esc. saaio answers its terminal's status query, so Claude Code 2.1.295
@@ -456,7 +458,8 @@ With `adapter = "codex"`, the hooks, their per-launch trust state and the worker
 | the end of a turn | as for Claude Code |
 | Esc | `idle interrupted` |
 | a turn that failed, a rate limit included | `blocked turn failed: <Codex's error>` |
-| a dialog before the first turn | `waiting`, saying what it needs (a permission, a question or a sign-in) |
+| a dialog before the first turn | `waiting`, saying what it needs (a permission, a question or a sign-in) and its message |
+| no first turn 30 seconds after launch, such as at its login screen, which sends no report | as for Claude Code |
 
 Codex runs no hook when a turn fails. Codex 0.172 and later report in their pane's output where
 they stand (OSC 7501), so saaio sees the turn end on an error and reads the error from the
@@ -482,10 +485,6 @@ counts as yours, and server.log says why.
 
 A few more differences from Claude Code:
 
-- A running Codex worker with no first turn after 30 seconds becomes `waiting`, at once when it
-  reports a dialog. Answer the dialog in its pane, and its first prompt returns it to `working`.
-  Codex's login screen sends no report, so a worker that must log in waits only after the 30
-  seconds.
 - There is no plan-progress tool, so no task counts.
 - There is no `/exit` event: end the flow from the UI or with `saaio remove`.
 

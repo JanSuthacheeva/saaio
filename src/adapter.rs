@@ -4,6 +4,7 @@ mod answer;
 pub mod calls;
 pub mod claude_code;
 pub mod codex;
+pub mod transcript;
 
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::event::EventKind;
+use crate::id::SessionId;
 use crate::workflow::Workflow;
 
 /// The longest text an adapter puts into an event: a question, a reason, a description.
@@ -160,6 +162,16 @@ impl Adapter {
         match self {
             Adapter::ClaudeCode => true,
             Adapter::Codex => false,
+        }
+    }
+
+    /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
+    /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
+    /// session resumes only by the one its hooks recorded at its first turn.
+    pub fn conversation(self, claude_home: &Path, session: SessionId) -> bool {
+        match self {
+            Adapter::ClaudeCode => transcript::claude_code_kept(claude_home, session),
+            Adapter::Codex => true,
         }
     }
 

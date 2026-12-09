@@ -220,7 +220,8 @@ impl Terminal {
             .collect()
     }
 
-    /// A small plain-text tail of the visible screen; never reads scrollback.
+    /// A small plain-text tail of the visible screen, rows of rules (a prompt box's borders) left
+    /// out; never reads scrollback.
     pub fn output_tail(&self, max_lines: usize, max_chars: usize) -> String {
         if max_lines == 0 || max_chars == 0 {
             return String::new();
@@ -233,7 +234,7 @@ impl Terminal {
                 .map(|cell| cell.text)
                 .collect::<String>();
             let line = line.trim();
-            if !line.is_empty() {
+            if !line.is_empty() && !is_rule(line) {
                 lines.push(line.to_string());
                 if lines.len() == max_lines {
                     break;
@@ -296,6 +297,17 @@ fn dims(size: Size) -> Dims {
         cols: size.cols.max(1) as usize,
         rows: size.rows.max(1) as usize,
     }
+}
+
+/// A row drawn of rule characters, such as the border of a prompt box, a label inside it allowed:
+/// it starts and ends with one, and they are most of what it shows.
+fn is_rule(line: &str) -> bool {
+    let rule = |c: char| matches!(c, '\u{2500}' | '\u{2501}' | '\u{2550}' | '-');
+    let shown: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+    let rules = shown.iter().filter(|c| rule(**c)).count();
+    shown.first().is_some_and(|c| rule(*c))
+        && shown.last().is_some_and(|c| rule(*c))
+        && rules * 2 > shown.len()
 }
 
 fn color(color: AnsiColor) -> Color {
@@ -577,6 +589,25 @@ mod tests {
 
         assert_eq!(term.output_tail(3, 100), "third\nfourth\nfifth");
         assert_eq!(term.output_tail(0, 100), "");
+    }
+
+    #[test]
+    fn output_tail_leaves_out_rule_rows() {
+        let mut term = term(30, 8);
+        let top = format!("{} flow-a \u{2500}", "\u{2500}".repeat(20));
+        term.feed(format!("said\r\n{top}\r\n> \r\n\u{2501}\u{2550} -\r\n--\r\nstatus").as_bytes());
+
+        assert_eq!(term.output_tail(3, 100), "said\n>\nstatus");
+    }
+
+    #[test]
+    fn a_row_with_words_between_dashes_is_no_rule() {
+        assert!(is_rule(
+            "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500} name \u{2500}"
+        ));
+        assert!(!is_rule("- a list item -"));
+        assert!(!is_rule("-x"));
+        assert!(!is_rule(""));
     }
 
     #[test]

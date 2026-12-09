@@ -11,9 +11,10 @@ use super::host::HostEvent;
 use super::master::{Instructions, Start};
 use super::reconcile::{self, Wanted};
 use super::{ConnId, Event, Server};
+use crate::adapter::Adapter;
 use crate::event::{Event as LogEvent, EventKind};
 use crate::fold;
-use crate::id::FlowId;
+use crate::id::{FlowId, SessionId};
 use crate::identity;
 use crate::launch::pane::{self, HOSTED, PROOF_ENV, PaneSpec};
 use crate::launch::worktree;
@@ -30,6 +31,12 @@ impl Server {
         self.trust
             .as_ref()
             .is_some_and(|trust| trust.covers(&trust_root(space)))
+    }
+
+    /// Whether the harness kept `session`'s conversation, so it can resume; an agent without an
+    /// adapter resumes as it always did.
+    fn conversation(&self, adapter: Option<Adapter>, session: SessionId) -> bool {
+        adapter.is_none_or(|adapter| adapter.conversation(&self.claude_home, session))
     }
 
     /// Re-folds when the store changed, reconciles, sends Board and Panes to the attached UI.
@@ -62,6 +69,7 @@ impl Server {
             &self.config,
             &self.env,
             &|space| self.trusts(space),
+            &|adapter, session| self.conversation(adapter, session),
         );
         let panes_change = wanted != Wanted::default();
         self.apply(wanted);
@@ -100,6 +108,12 @@ impl Server {
     }
 
     pub(super) fn open_master(&mut self, start: Start) {
+        self.open_master_as(start, false);
+    }
+
+    /// Opens the master; `assumed` takes its conversation as kept without looking and arms no
+    /// retry, for a fresh start that failed at once, so a resume that fails then ends there.
+    fn open_master_as(&mut self, start: Start, assumed: bool) {
         let Some((name, agent)) = self.config.master_agent() else {
             let missing = self
                 .config
@@ -125,28 +139,38 @@ impl Server {
             path: self.instructions.clone(),
             text,
         };
-        match self.record.spec(
-            start,
-            agent,
-            &self.env,
-            &instructions,
-            self.store.master_session(),
-        ) {
-            Some(spec) => match self.open_pane(spec) {
-                Ok(()) if start == Start::Resume => {
-                    self.pane_mut(&PaneKey::Master).resumed = Some(Instant::now());
+        let session = self.store.master_session();
+        let kept =
+            assumed || self.conversation(agent.adapter, session.unwrap_or(self.record.session));
+        match self
+            .record
+            .spec(start, agent, &self.env, &instructions, session, kept)
+        {
+            Some(spec) => {
+                let (resumes, unresumed) = (spec.resumes, spec.unresumed);
+                match self.open_pane(spec) {
+                    Ok(()) if !assumed => self.arm(&PaneKey::Master, resumes, unresumed),
+                    Ok(()) => {}
+                    Err(error) => server_log::write(
+                        (self.clock)(),
+                        &format!("could not start the master: {error:#}"),
+                    ),
                 }
-                Ok(()) => {}
-                Err(error) => server_log::write(
-                    (self.clock)(),
-                    &format!("could not start the master: {error:#}"),
-                ),
-            },
+            }
             None => self.host.fail(
                 PaneKey::Master,
                 format!("agent {name} cannot resume a session"),
             ),
         }
+    }
+
+    /// Arms the retry of a start that fails within `Timing::resume_grace`: a resume starts fresh, and a
+    /// fresh start in place of a resume resumes after all.
+    fn arm(&mut self, key: &PaneKey, resumes: bool, unresumed: bool) {
+        let now = Instant::now();
+        let pane = self.pane_mut(key);
+        pane.resumed = resumes.then_some(now);
+        pane.unresumed = unresumed.then_some(now);
     }
 
     /// Opens a pane, forgetting the busy mark (and the master's turn) an earlier process of it may
@@ -176,6 +200,7 @@ impl Server {
         pane.opened_at = Some(Instant::now());
         pane.line_at = None;
         pane.status = None;
+        pane.began = false;
         Ok(())
     }
 
@@ -204,7 +229,7 @@ impl Server {
         let Some(space) = self.flow(id).and_then(|flow| flow.workspace.clone()) else {
             return;
         };
-        let resumes = space.window.is_some();
+        let (resumes, unresumed) = (spec.resumes, spec.unresumed);
         let recorded = space.window.as_deref() != Some(HOSTED);
         if recorded {
             let hosted = EventKind::from(Workspace {
@@ -221,10 +246,7 @@ impl Server {
             }
         }
         match self.open_pane(spec) {
-            Ok(()) if resumes => {
-                self.pane_mut(&key).resumed = Some(Instant::now());
-            }
-            Ok(()) => {}
+            Ok(()) => self.arm(&key, resumes, unresumed),
             Err(error) => {
                 let blocked = EventKind::Blocked {
                     reason: format!("could not start the agent: {error:#}"),
@@ -270,7 +292,8 @@ impl Server {
                 .fail(key, format!("no agent named {}", space.agent));
             return;
         };
-        match pane::worker_spec(&flow, agent, &self.env, self.trusts(space)) {
+        let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
+        match pane::worker_spec(&flow, agent, &self.env, self.trusts(space), kept) {
             Some(spec) => self.open_worker(spec),
             None => self.host.fail(key, reconcile::unopenable(name)),
         }
@@ -310,7 +333,45 @@ impl Server {
         let spec = self
             .config
             .agent(Some(&space.agent))
-            .and_then(|(_, agent)| pane::worker_spec(&flow, agent, &self.env, trusted));
+            .and_then(|(_, agent)| {
+                let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
+                pane::worker_spec(&flow, agent, &self.env, trusted, kept)
+            });
+        if let Some(spec) = spec
+            && let Err(error) = self.open_pane(spec)
+        {
+            server_log::write((self.clock)(), &format!("{error:#}"));
+        }
+    }
+
+    /// Opens a pane once more with the agent's resume command: it started fresh for want of a
+    /// conversation to resume and failed at once, as Claude Code refuses a session id it already
+    /// used when it keeps its transcripts outside the server's Claude home. Arms no retry.
+    pub(super) fn open_resumed(&mut self, key: &PaneKey) {
+        server_log::write(
+            (self.clock)(),
+            &format!("starting {key} fresh failed, resuming it"),
+        );
+        let PaneKey::Flow(id) = *key else {
+            self.open_master_as(Start::Resume, true);
+            return;
+        };
+        let flow = match self.current_flow(id) {
+            Ok(flow) => flow,
+            Err(error) => {
+                self.host
+                    .fail(*key, format!("could not check flow: {error:#}"));
+                return;
+            }
+        };
+        let Some(space) = flow.workspace.as_ref().filter(|_| !flow.is_finished()) else {
+            return;
+        };
+        let trusted = self.trusts(space);
+        let spec = self
+            .config
+            .agent(Some(&space.agent))
+            .and_then(|(_, agent)| pane::worker_spec(&flow, agent, &self.env, trusted, true));
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
         {

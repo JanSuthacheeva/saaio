@@ -1,5 +1,5 @@
 //! A program's status reports (OSC 7501): the last one kept, and the changes the hooks miss
-//! recorded: a turn an Esc ended, a turn that failed, a dialog before a Codex worker's first turn
+//! recorded: a turn an Esc ended, a turn that failed, a dialog before a worker's first turn
 
 use std::path::Path;
 
@@ -24,7 +24,7 @@ const FAILED: &str = "turn failed: see its pane";
 
 impl Server {
     /// Keeps the pane's last report and acts on the change from the one before: an interrupt, a
-    /// failed turn, a dialog before a Codex worker's first turn.
+    /// failed turn, a dialog before a worker's first turn.
     pub(super) fn program_status(&mut self, key: &PaneKey, status: Option<Report>) {
         let before = std::mem::replace(&mut self.pane_mut(key).status, status);
         let after = self.pane(key).status.clone();
@@ -40,18 +40,24 @@ impl Server {
         }
         if let (PaneKey::Flow(id), Some(report)) = (key, after)
             && report.status == Status::Blocked
-            && blocked_at_start(before, after, adapter, self.flow_now(key).as_ref())
+            && blocked_at_start(
+                before,
+                after,
+                adapter,
+                self.flow_now(key).as_ref(),
+                self.turn_began(key),
+            )
         {
-            self.wait_on_dialog(*id, report.need);
+            self.wait_on_dialog(*id, report.need, report.message.as_deref());
         }
     }
 
-    /// Records the dialog a worker shows before its first turn: Waiting { dialog_question(need) }
-    /// (when fold::changes says it shows).
-    fn wait_on_dialog(&mut self, id: FlowId, need: Option<Need>) {
+    /// Records the dialog a worker shows before its first turn: Waiting { dialog_question(need,
+    /// message) } (when fold::changes says it shows).
+    fn wait_on_dialog(&mut self, id: FlowId, need: Option<Need>, message: Option<&str>) {
         let now = (self.clock)();
-        let question = dialog_question(need);
-        let kind = EventKind::waiting(question);
+        let question = dialog_question(need, message);
+        let kind = EventKind::waiting(question.clone());
         let recorded = self.store.events(id).and_then(|events| {
             if fold::changes(id, &events, &kind, now) {
                 self.store.append(id, &Event::new(now, kind))
@@ -124,7 +130,7 @@ impl Server {
 
     /// The flow behind a pane, folded from its log now (the board may be a tick behind the
     /// hooks); None for the master and a flow whose log cannot be read.
-    fn flow_now(&self, key: &PaneKey) -> Option<FlowView> {
+    pub(super) fn flow_now(&self, key: &PaneKey) -> Option<FlowView> {
         let PaneKey::Flow(id) = key else {
             return None;
         };
@@ -198,20 +204,20 @@ fn failed_turn(
         && after.is_some_and(|report| report.status == Status::Error)
 }
 
-/// True when `after` is a dialog a Codex worker shows before its first turn: blocked, not
-/// blocked before, its flow working with no session yet.
+/// True when `after` is a dialog a worker in a harness saaio hooks shows before its first turn
+/// (`began` false): blocked, not blocked before, its flow working.
 fn blocked_at_start(
     before: Option<&Report>,
     after: Option<&Report>,
     adapter: Option<Adapter>,
     flow: Option<&FlowView>,
+    began: bool,
 ) -> bool {
-    adapter == Some(Adapter::Codex)
+    adapter.is_some()
+        && !began
         && before.is_none_or(|report| report.status != Status::Blocked)
         && after.is_some_and(|report| report.status == Status::Blocked)
-        && flow.is_some_and(|flow| {
-            !flow.is_plain() && flow.state == State::Working && flow.session.is_none()
-        })
+        && flow.is_some_and(|flow| !flow.is_plain() && flow.state == State::Working)
 }
 
 #[cfg(test)]
@@ -219,7 +225,7 @@ mod tests {
     use super::*;
     use crate::event::{Event as LogEvent, Mode};
     use crate::fixtures;
-    use crate::view::{Session, Workspace};
+    use crate::view::Workspace;
 
     fn report(status: Status) -> Report {
         Report {
@@ -407,74 +413,87 @@ mod tests {
     }
 
     #[test]
-    fn a_codex_worker_blocked_before_its_first_turn_waits_on_the_dialog() {
-        for before in [
-            None,
-            Some(report(Status::Idle)),
-            Some(report(Status::Working)),
-        ] {
-            assert!(
-                blocked_at_start(
-                    before.as_ref(),
-                    Some(&blocked()),
-                    Some(Adapter::Codex),
-                    Some(&starting()),
-                ),
-                "{before:?}"
-            );
+    fn a_worker_of_either_harness_blocked_before_its_first_turn_waits_on_the_dialog() {
+        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
+            for before in [
+                None,
+                Some(report(Status::Idle)),
+                Some(report(Status::Working)),
+            ] {
+                assert!(
+                    blocked_at_start(
+                        before.as_ref(),
+                        Some(&blocked()),
+                        Some(adapter),
+                        Some(&starting()),
+                        false,
+                    ),
+                    "{adapter:?} {before:?}"
+                );
+            }
         }
     }
 
     #[test]
     fn only_a_new_block_waits() {
+        let codex = Some(Adapter::Codex);
         assert!(!blocked_at_start(
             Some(&report(Status::Blocked)),
             Some(&blocked()),
-            Some(Adapter::Codex),
+            codex,
             Some(&starting()),
+            false,
         ));
         for after in [Status::Idle, Status::Working, Status::Done, Status::Error] {
             assert!(
-                !blocked_at_start(
-                    None,
-                    Some(&report(after)),
-                    Some(Adapter::Codex),
-                    Some(&starting()),
-                ),
+                !blocked_at_start(None, Some(&report(after)), codex, Some(&starting()), false),
                 "{after:?}"
             );
         }
         assert!(!blocked_at_start(
             None,
             None,
-            Some(Adapter::Codex),
-            Some(&starting())
+            codex,
+            Some(&starting()),
+            false
         ));
     }
 
     #[test]
-    fn a_started_waiting_or_plain_flow_and_other_harnesses_never_wait_on_it() {
-        let mut started = starting();
-        started.session = Some(Session {
-            id: fixtures::session_id("01a1"),
-            transcript: None,
-        });
+    fn a_dialog_inside_a_turn_that_began_never_waits_on_it() {
+        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
+            assert!(
+                !blocked_at_start(
+                    None,
+                    Some(&blocked()),
+                    Some(adapter),
+                    Some(&starting()),
+                    true
+                ),
+                "{adapter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_waiting_or_plain_flow_and_a_session_without_an_adapter_never_wait_on_it() {
         let mut waiting = starting();
         waiting.state = State::Waiting;
         let mut plain = starting();
         plain.mode = Mode::Plain;
-        for flow in [Some(&started), Some(&waiting), Some(&plain), None] {
+        for flow in [Some(&waiting), Some(&plain), None] {
             assert!(
-                !blocked_at_start(None, Some(&blocked()), Some(Adapter::Codex), flow),
+                !blocked_at_start(None, Some(&blocked()), Some(Adapter::Codex), flow, false),
                 "{flow:?}"
             );
         }
-        for adapter in [Some(Adapter::ClaudeCode), None] {
-            assert!(
-                !blocked_at_start(None, Some(&blocked()), adapter, Some(&starting())),
-                "{adapter:?}"
-            );
-        }
+        assert!(!blocked_at_start(
+            None,
+            Some(&blocked()),
+            None,
+            Some(&starting()),
+            false
+        ));
     }
 
     #[test]

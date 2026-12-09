@@ -33,6 +33,11 @@ All notable changes to saaio are listed here. The format follows
 - A Claude Code worker whose kind calls a skill you have not installed, such as `ship-feature`,
   no longer waits forever at `working`: `saaio start` sends a built-in prompt that calls no skill
   and says so ([configuration.md](docs/configuration.md#without-matching-skills)).
+- A worker or the master stopped before its first message, for example on Claude Code's
+  folder-trust question, starts fresh instead of failing with `No conversation found`
+  ([ui.md](docs/ui.md#after-a-crash-or-a-reboot)).
+- `saaio remove` or `saaio clear` within a few seconds of a worker reopening no longer opens
+  the worker again and reports its pane as `timed out`.
 - Esc in a Claude Code worker or master ends its turn in saaio too: the spinner stops, the flow
   shows `idle interrupted`, lines queued with `saaio send --type` are typed and `waits turn`
   clears. saaio answers Claude Code's status query and reads its reports (OSC 7501), which
@@ -42,6 +47,12 @@ All notable changes to saaio are listed here. The format follows
   into it again. A Claude Code turn that fails is blocked too. A dialog before a Codex worker's
   first turn makes it `waiting` at once instead of after 30 seconds. Both need Codex 0.172 or
   later, or Claude Code 2.1.295 or later ([flows.md](docs/flows.md#codex)).
+- A Claude Code worker stuck before its first turn, on an unknown first command, the
+  folder-trust question or a login, turns `waiting` with what its pane shows and wakes the master,
+  instead of showing `working` forever: at once for the trust question, else 30 seconds after
+  launch, as a Codex worker does ([troubleshooting.md](docs/troubleshooting.md)). A worker that
+  was working when the server stopped, such as on `saaio --stop`, and starts no turn once resumed
+  turns `waiting` the same way, Codex and Claude Code alike.
 - A busy machine no longer shows a Claude Code pane drawing itself slowly from top to bottom:
   saaio tells Claude Code which terminal it is (XTVERSION), so Claude Code marks each redraw as
   one and saaio shows it only when it is whole.

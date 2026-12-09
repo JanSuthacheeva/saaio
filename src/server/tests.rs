@@ -56,6 +56,9 @@ fn quick() -> Timing {
         unstarted: Duration::from_secs(30),
         hello: Duration::from_millis(500),
         write: Duration::from_secs(2),
+        // As long as the tests' patience, so a slow machine never mistakes a failed start for the
+        // agent's own exit.
+        resume_grace: PATIENCE,
     }
 }
 
@@ -109,6 +112,7 @@ fn start_timed(
         theme: Some(dir.join("config/theme.toml")),
         cwd: std::env::current_dir().unwrap(),
         trust: Some(trust_in(dir)),
+        claude_home: dir.join("claude"),
     };
     let thread_paths = paths.clone();
     let store = Store::at(dir.to_path_buf());
@@ -355,7 +359,8 @@ fn a_codex_worker_that_never_starts_a_turn_waits_once() {
             .filter(|event| {
                 matches!(
                     &event.kind,
-                    EventKind::Waiting { question, .. } if question == super::startup::STALLED_START
+                    EventKind::Waiting { question, .. }
+                        if question.starts_with(super::startup::STALLED_START)
                 )
             })
             .count()
@@ -364,6 +369,106 @@ fn a_codex_worker_that_never_starts_a_turn_waits_once() {
     thread::sleep(WATCH_EVERY * 2);
     assert_eq!(stalls(), 1, "once");
 
+    stop(&paths, handle);
+}
+
+/// The questions of the stalled-start Waitings in a flow's log.
+fn stall_questions(store: &Store, id: FlowId) -> Vec<String> {
+    store
+        .events(id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Waiting { question, .. }
+                if question.starts_with(super::startup::STALLED_START) =>
+            {
+                Some(question)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Claude Code worker that shows `lines` and then reads its input, never running a hook.
+fn stuck_claude(dir: &Path, lines: &[&str]) -> Agent {
+    let path = dir.join("fake-claude");
+    let quoted: Vec<String> = lines.iter().map(|line| format!("'{line}'")).collect();
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\r\\n' {}\nexec cat\n",
+        quoted.join(" ")
+    );
+    executable(&path, &script);
+    Agent {
+        command: vec![path.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::ClaudeCode),
+        resume: None,
+    }
+}
+
+/// What Claude Code shows after a first prompt naming a command it does not know.
+const UNKNOWN_COMMAND: &[&str] = &[
+    "\u{23fa} Unknown command: /nosuchcommand",
+    "",
+    "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}",
+    "\u{276f}",
+    "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}",
+    "  status one",
+    "  status two",
+];
+
+#[test]
+fn a_claude_code_worker_that_never_starts_a_turn_waits_once_with_its_screen() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "stalled", "claude-code");
+    let claude = stuck_claude(dir.path(), UNKNOWN_COMMAND);
+    let agents = BTreeMap::from([("claude-code".to_string(), claude)]);
+    // The screen is read off the pane's own thread, which a loaded machine may run late.
+    let timing = Timing {
+        first_turn_grace: Duration::from_secs(2),
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+
+    wait_until("the start never stalled", || {
+        !stall_questions(&store, id).is_empty()
+    });
+    thread::sleep(WATCH_EVERY * 2);
+    let questions = stall_questions(&store, id);
+    assert_eq!(questions.len(), 1, "once: {questions:?}");
+    assert!(
+        questions[0].contains("Unknown command: /nosuchcommand"),
+        "{}",
+        questions[0]
+    );
+
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_turn_that_began_never_stalls() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "began", "claude-code");
+    let claude = stuck_claude(dir.path(), &["working"]);
+    let agents = BTreeMap::from([("claude-code".to_string(), claude)]);
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let waiter = Waiter::Flow(id);
+
+    wait_until("the worker never opened", || store.agent(id).is_some());
+    store.set_busy(&waiter, Busy::Turn).unwrap();
+    thread::sleep(grace + WATCH_EVERY * 2);
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
+    store.set_busy(&waiter, Busy::Idle).unwrap();
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(stall_questions(&store, id), Vec::<String>::new());
     stop(&paths, handle);
 }
 
@@ -454,6 +559,130 @@ fn a_failed_resume_retries_fresh_before_blocking() {
             .filter(|event| matches!(event.kind, EventKind::Blocked { .. }))
             .count(),
         0
+    );
+    stop(&paths, handle);
+}
+
+/// A fake Claude Code that touches `resumed` in its folder when it resumes, else `fresh`.
+fn fake_claude_code(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed ;; *) touch fresh ;; esac\nexec cat\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+/// A flow whose worker ran once in saaio ui: its window is HOSTED.
+fn hosted_flow(store: &Store, dir: &Path, name: &str, agent: &str) -> FlowId {
+    let id = started_flow(store, dir, name, agent);
+    store
+        .append(
+            id,
+            &LogEvent::new(
+                2,
+                EventKind::Workspace {
+                    path: dir.join(name).display().to_string(),
+                    branch: Some(format!("flow/{name}")),
+                    slot: Some(1),
+                    window: Some(HOSTED.into()),
+                    agent: agent.into(),
+                    base: None,
+                },
+            ),
+        )
+        .unwrap();
+    id
+}
+
+#[test]
+fn a_claude_code_worker_with_no_conversation_starts_fresh() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    hosted_flow(&store, dir.path(), "untrusted", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("untrusted");
+    wait_until("the worker never started fresh", || {
+        folder.join("fresh").exists()
+    });
+    assert!(!folder.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_worker_with_a_transcript_resumes() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "talked", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("talked");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    assert!(!folder.join("fresh").exists());
+    stop(&paths, handle);
+}
+
+/// A fake Claude Code that keeps its transcripts elsewhere: its first command fails at once, as
+/// Claude Code refuses a session id it already used; its resume touches `resumed` in its folder.
+fn fake_claude_code_kept_elsewhere(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-elsewhere");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed; exec cat ;; esac\necho 'Error: Session ID is already in use.'\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+#[test]
+fn a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "elsewhere", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_kept_elsewhere(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("elsewhere");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(
+        !store
+            .events(id)
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Blocked { .. }))
     );
     stop(&paths, handle);
 }
@@ -1477,6 +1706,49 @@ fn a_second_ui_takes_over_and_an_old_protocol_is_refused() {
 }
 
 #[test]
+fn starts_a_claude_code_master_fresh_when_it_kept_no_conversation() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code(dir.path()));
+
+    wait_until("the master never started fresh", || {
+        home.join("fresh").exists()
+    });
+    assert!(!home.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_kept_elsewhere(dir.path()));
+
+    wait_until("the master never resumed", || home.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
 fn starts_the_master_fresh_when_its_session_cannot_be_resumed() {
     let dir = TempDir::new().unwrap();
     fs::write(
@@ -2308,4 +2580,134 @@ fn a_pane_that_prints_for_every_line_typed_never_stalls_the_server() {
     );
     stop(&paths, handle);
     reader.join().unwrap();
+}
+
+/// Closes a Claude Code worker right after the server opened it, within `Timing::resume_grace`: with a
+/// transcript it resumed, without one it started fresh in place of a resume.
+fn close_within_the_grace(transcript: bool) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "closed", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    if transcript {
+        fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    }
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+    let mut ui = connect(
+        &paths.socket,
+        Role::Attach {
+            size: Size { cols: 30, rows: 4 },
+        },
+    );
+    let mut panes = Vec::new();
+    wait_for(&mut ui, &mut panes, id, Some(&PaneStatus::Running));
+    let folder = dir.path().join("closed");
+    let first = if transcript { "resumed" } else { "fresh" };
+    wait_until("the worker never started", || folder.join(first).exists());
+    fs::remove_file(folder.join(first)).unwrap();
+
+    let closed = crate::client::close_flow(&paths.socket, id, PATIENCE);
+
+    assert_eq!(closed.unwrap(), crate::client::Closing::Closed);
+    wait_for(&mut ui, &mut panes, id, None);
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(!folder.join("fresh").exists(), "reopened fresh");
+    assert!(!folder.join("resumed").exists(), "reopened as a resume");
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_resumed_worker_closed_at_once_stays_closed() {
+    close_within_the_grace(true);
+}
+
+#[test]
+fn a_worker_fresh_in_place_of_a_resume_closed_at_once_stays_closed() {
+    close_within_the_grace(false);
+}
+
+/// A fake Claude Code that fails at once both fresh and resumed, adding a line to `runs` in its
+/// folder for each start: `resume` or `fresh`.
+fn fake_claude_code_failing(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-failing");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) echo resume >> runs ;; *) echo fresh >> runs ;; esac\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+fn runs(folder: &Path) -> Vec<String> {
+    fs::read_to_string(folder.join("runs"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_claude_code_worker_refused_fresh_and_resumed_is_blocked() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "refused", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_failing(dir.path());
+    // Both starts fail at once, long before saaio calls a start that began no turn stalled.
+    let timing = Timing {
+        first_turn_grace: PATIENCE,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("fake-claude".to_string(), claude)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+
+    let blocked = || {
+        store
+            .events(id)
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::Blocked { .. }))
+            .count()
+    };
+    wait_until("the worker was never blocked", || blocked() > 0);
+    thread::sleep(WATCH_EVERY * 2);
+    let folder = dir.path().join("refused");
+    let runs = runs(&folder);
+    assert_eq!(runs, ["fresh", "resume"]);
+    assert_eq!(blocked(), 1);
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_refused_fresh_and_resumed_stops_there() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_failing(dir.path()));
+
+    wait_until("the master never resumed", || runs(&home).len() >= 2);
+    thread::sleep(WATCH_EVERY * 2);
+    let runs = runs(&home);
+    assert_eq!(runs, ["fresh", "resume"]);
+    stop(&paths, handle);
 }
