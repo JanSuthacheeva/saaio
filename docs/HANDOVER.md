@@ -376,6 +376,10 @@ the pane (payloads in `src/adapter/fixtures/*/pre_compact.json`, `post_compact.j
 - Both run `/compact` from a bracketed paste and `\r`.
 - PreCompact begins a turn and PostCompact leaves the session idle (`Turn::Idle`, as an Esc in
   Codex). Codex runs no Stop after a compaction, so its hook hands no news over there.
+- Claude Code 2.1.340 runs an asyncRewake hook on `Interrupt` but ignores its exit 2, while one on
+  `StopFailure` wakes the session, as one on `SessionStart` still does after an Esc. So the waiter
+  is armed on SessionStart, Stop and StopFailure, never on Interrupt: a waiter started there would
+  take over from the one that wakes it (2026-12-09).
 - An Esc runs Claude Code's `Interrupt` hook (2.1.335+), which appends
   `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks the session
   idle, so typed lines follow. Until 2026-12-09 the server read it from the OSC 7501 status report
