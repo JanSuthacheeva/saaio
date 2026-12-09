@@ -26,6 +26,9 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
+  session running on a busy machine while the focused pane printed, though the UI said it
+  stopped.
 - A Claude Code worker or master whose turn ends while its background subagents still run shows
   `delegated` with their names, instead of `done` or `idle`, and the master is no longer woken
   for it; it turns `idle` or `done` once a turn ends with none left running

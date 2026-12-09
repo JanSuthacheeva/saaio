@@ -100,7 +100,10 @@ pub(super) type ConnId = u64;
 enum Event {
     Accepted(UnixStream),
     Message(ConnId, ClientMsg),
+    /// The client hung up: its reader read the end.
     Gone(ConnId),
+    /// A write to the client failed: it hung up or stopped reading.
+    Unwritable(ConnId),
     Host(HostEvent),
     /// SIGTERM, SIGINT or SIGHUP: stop as StopServer does.
     Signal {
@@ -300,6 +303,7 @@ impl Server {
                     // An error cannot be logged; the next tick tries again.
                     let _ = server_log::follow(log, server_log::CAP);
                 }
+                self.drop_lingering();
                 self.deliver_news();
                 self.refresh();
                 self.notice_stalled_starts();
@@ -326,6 +330,7 @@ impl Server {
             Event::Accepted(stream) => self.accept(stream),
             Event::Message(conn, message) => return self.message(conn, message),
             Event::Gone(conn) => self.drop_conn(conn),
+            Event::Unwritable(conn) => self.mute(conn, "a write to it failed"),
             Event::Unreadable(conn) => self.refuse_unreadable(conn),
             Event::Signal { name, from } => return ControlFlow::Break(Stop::Signal { name, from }),
             Event::Forge(answer) => self.forge_answer(answer),
