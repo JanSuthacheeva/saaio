@@ -82,13 +82,25 @@ pub fn writes_to(log: &Path) -> bool {
     let (Ok(stderr), Ok(file)) = (stderr_meta(), fs::metadata(log)) else {
         return false;
     };
-    (stderr.dev(), stderr.ino()) == (file.dev(), file.ino())
+    same_file(&stderr, &file)
 }
 
-/// Copies `log` to `<log>.1` and empties it when it is past `cap`, through `open`: for the
-/// server, whose stderr it is.
-pub fn rotate_at(log: &Path, cap: u64) -> io::Result<()> {
-    open(log, cap).map(drop)
+/// Copies `log` to `<log>.1` and empties it when it is past `cap`, through `open`, and points
+/// stdout and stderr at it once stderr is no longer the file there (deleted, or moved aside by
+/// an older saaio): for the server, whose stderr it is.
+pub fn follow(log: &Path, cap: u64) -> io::Result<()> {
+    let file = open(log, cap)?;
+    if same_file(&stderr_meta()?, &file.metadata()?) {
+        return Ok(());
+    }
+    let _turn = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    rustix::stdio::dup2_stdout(&file)?;
+    rustix::stdio::dup2_stderr(&file)?;
+    Ok(())
+}
+
+fn same_file(one: &fs::Metadata, other: &fs::Metadata) -> bool {
+    (one.dev(), one.ino()) == (other.dev(), other.ino())
 }
 
 /// What stderr is: a file, a terminal, a pipe.

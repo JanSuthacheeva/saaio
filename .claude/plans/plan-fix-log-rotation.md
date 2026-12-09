@@ -116,6 +116,10 @@ itself, so server.log is one file for good and no lookup can race a name change.
   `rotate_at(log, cap)` (`open` with the file dropped) where it called `follow`. `Server.log`
   (`src/server.rs:261`) and its `follow` call at `src/server.rs:300` go with them; `writes_to`
   becomes `is_stderr(log)` if anything still needs it.
+  After review (task "Follow a deleted server.log"): `follow(log, cap)` comes back narrow, in
+  place of `rotate_at` on the tick: it opens server.log through `open` (rotating it) and, when
+  stderr's dev and inode are no longer that file's, dup2s it onto stdout and stderr under
+  `WRITING`. No rename is involved, so it cannot race as the old rotation did.
 - `ensure_server` (`src/client.rs:380`) keeps calling `open`, which rotates before the server
   starts.
 
@@ -127,9 +131,8 @@ itself, so server.log is one file for good and no lookup can race a name change.
 - `private::write_atomic` renames over an existing name (not hit in 300 000 rounds); no other
   `fs::rename` in production code.
 - `tests/cli/server.rs` `a_server_whose_log_moved_aside_before_it_looked_writes_to_the_new_log`
-  pinned `follow` and goes with it: nothing renames server.log any more. Only an older saaio
-  binary still running across an update can move it aside under a server; that server then
-  writes to server.log.1 until it restarts, which `saaio bug-report` still reads.
+  pinned the old `follow`'s rename case and goes: nothing renames server.log any more.
+  `a_server_whose_log_was_deleted_writes_to_a_new_log` covers the narrow `follow` in its place.
 - docs/files.md: "Moved to `server.log.1` once it passes 1 MiB" becomes "copied to".
 - CHANGELOG `## [Unreleased]` Fixed: server.log could stop rotating on macOS, its lines going
   to server.log.1.
@@ -193,7 +196,8 @@ below once more by a fresh agent.
 ### Open
 
 - Decided 2026-12-09: fix (task "Follow a deleted server.log"). A server.log deleted by hand
-  (or moved aside by an older saaio across an update) is never followed any more: the server keeps writing to the unlinked file, and its tick's `rotate_at`
+  (or moved aside by an older saaio across an update) is never followed any more: the server
+  keeps writing to the unlinked file, and its tick's `rotate_at`
   recreates an empty server.log that stays empty. E2E in a scratch store: `saaio server`
   started with `>>server.log 2>>server.log`, `rm server.log`, an unreadable hello sent; server.log
   then held only `saaio --stop`'s own line, no "refused an unreadable hello" and no "stopped".

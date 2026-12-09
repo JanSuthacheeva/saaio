@@ -120,6 +120,43 @@ fn the_server_writes_to_the_emptied_log_once_another_process_copied_it_aside() {
 }
 
 #[test]
+fn a_server_whose_log_was_deleted_writes_to_a_new_log() {
+    let home = TempDir::new().unwrap();
+    let config = cat_agents(home.path());
+    let socket = home.path().join("server.sock");
+    let log = home.path().join("server.log");
+    let open_log = || {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .unwrap()
+    };
+    let server = saaio_command(home.path())
+        .arg("server")
+        .stdout(open_log())
+        .stderr(open_log())
+        .env("SAAIO_CONFIG", &config)
+        .spawn()
+        .unwrap();
+    let mut server = Running(server);
+    wait_for_socket(&socket);
+    fs::remove_file(&log).unwrap();
+
+    wait_until("the server never wrote to the new server.log", || {
+        let mut unreadable = UnixStream::connect(&socket).unwrap();
+        let _ = unreadable.write_all(&[3, 0, 0, 0, 0xff, 0xff, 0xff]);
+        let _ = std::io::Read::read(&mut unreadable, &mut [0; 64]);
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("refused an unreadable hello")
+    });
+    assert!(saaio(home.path(), &["--stop"]).status.success());
+    assert!(server.wait().unwrap().success());
+    assert!(fs::read_to_string(&log).unwrap().contains("] stopped"));
+}
+
+#[test]
 fn a_server_stopped_while_it_starts_still_stops_cleanly() {
     let home = TempDir::new().unwrap();
     let config = cat_agents(home.path());
