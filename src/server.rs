@@ -68,9 +68,6 @@ pub use timing::Timing;
 const FRAME_EVERY: Duration = Duration::from_millis(16);
 /// How long a stop waits for the panes to exit.
 const STOP_WAIT: Duration = Duration::from_millis(3500);
-/// A resumed pane that fails within this time is started fresh instead: its agent never saved
-/// the session (Claude Code saves one only after the first message).
-const RESUME_GRACE: Duration = Duration::from_secs(5);
 /// How often the server looks at the store for new, changed and removed flows.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// The size panes start with before a UI says how big it is.
@@ -93,6 +90,8 @@ pub struct ServerPaths {
     pub cwd: PathBuf,
     /// The repositories whose hooks run and whose worktrees Codex trusts; None trusts none.
     pub trust: Option<Trust>,
+    /// Claude Code's home, where it keeps the transcripts a resume needs.
+    pub claude_home: PathBuf,
 }
 
 pub(super) type ConnId = u64;
@@ -101,7 +100,10 @@ pub(super) type ConnId = u64;
 enum Event {
     Accepted(UnixStream),
     Message(ConnId, ClientMsg),
+    /// The client hung up: its reader read the end.
     Gone(ConnId),
+    /// A write to the client failed: it hung up or stopped reading.
+    Unwritable(ConnId),
     Host(HostEvent),
     /// SIGTERM, SIGINT or SIGHUP: stop as StopServer does.
     Signal {
@@ -176,6 +178,7 @@ struct Server {
     /// The flows whose services a pause or resume runs for.
     pauses: PauseWatch,
     trust: Option<Trust>,
+    claude_home: PathBuf,
     /// server.log beside the socket while stderr writes to it, as in a server ensure_server
     /// started; None for one run in a terminal.
     log: Option<PathBuf>,
@@ -258,6 +261,7 @@ pub fn run(
         forges: ForgeWatch::default(),
         pauses: PauseWatch::default(),
         trust: paths.trust.clone(),
+        claude_home: paths.claude_home.clone(),
         log: Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log)),
     };
     server.open_master(start);
@@ -299,6 +303,7 @@ impl Server {
                     // An error cannot be logged; the next tick tries again.
                     let _ = server_log::rotate_at(log, server_log::CAP);
                 }
+                self.drop_lingering();
                 self.deliver_news();
                 self.refresh();
                 self.notice_stalled_starts();
@@ -325,6 +330,7 @@ impl Server {
             Event::Accepted(stream) => self.accept(stream),
             Event::Message(conn, message) => return self.message(conn, message),
             Event::Gone(conn) => self.drop_conn(conn),
+            Event::Unwritable(conn) => self.mute(conn, "a write to it failed"),
             Event::Unreadable(conn) => self.refuse_unreadable(conn),
             Event::Signal { name, from } => return ControlFlow::Break(Stop::Signal { name, from }),
             Event::Forge(answer) => self.forge_answer(answer),
@@ -343,14 +349,20 @@ impl Server {
             }
             Event::Host(HostEvent::Exited(key, code)) => {
                 self.host.exited(&key, code);
-                let resumed_at = self
-                    .panes
-                    .get_mut(&key)
-                    .and_then(|pane| pane.resumed.take());
-                let resume_failed =
-                    code != Some(0) && resumed_at.is_some_and(|at| at.elapsed() < RESUME_GRACE);
-                if resume_failed {
+                let closed = self.host.status(&key).is_none();
+                let (resumed_at, unresumed_at) =
+                    self.panes.get_mut(&key).map_or((None, None), |pane| {
+                        (pane.resumed.take(), pane.unresumed.take())
+                    });
+                let at_once = |at: Option<Instant>| {
+                    !closed
+                        && code != Some(0)
+                        && at.is_some_and(|at| at.elapsed() < self.timing.resume_grace)
+                };
+                if at_once(resumed_at) {
                     self.open_fresh(&key);
+                } else if at_once(unresumed_at) {
+                    self.open_resumed(&key);
                 } else {
                     self.notice_exited_worker(&key, code);
                 }

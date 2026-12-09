@@ -33,6 +33,8 @@ const WAIT_TIMEOUT_SECS: u64 = 604_800;
 const WAIT_EVENTS: [&str; 2] = ["SessionStart", "Stop"];
 /// plan-progress's report tool, whose answers carry the plan's task counts.
 const PLAN_PROGRESS_TOOL: &str = "mcp__plan-progress__report";
+/// How a Stop's background_tasks name a subagent: it finishes, unlike a shell or a monitor.
+const SUBAGENT_TASK: &str = "subagent";
 
 /// The --settings JSON: report_hooks, and each event in WAIT_EVENTS also arms `<flow_exe> wait`.
 pub fn settings(flow_exe: &Path) -> String {
@@ -110,7 +112,8 @@ fn waiter(flow_exe: &Path, args: &[&str]) -> Value {
 
 /// The flow events one Claude Code hook payload means. Of a subagent's events (agent_id set) only
 /// a phase skill counts, as when a review runs in a fresh agent; the rest follows the main agent,
-/// whose changed files are edits that may take the flow back to its build phase.
+/// whose changed files are edits that may take the flow back to its build phase. A Stop beside
+/// running subagents that asks nothing is delegated to them.
 pub fn translate(payload: &Value, workflow: &Workflow) -> Vec<EventKind> {
     let tool = payload["tool_name"].as_str().unwrap_or("");
     let input = &payload["tool_input"];
@@ -198,7 +201,12 @@ pub fn translate(payload: &Value, workflow: &Workflow) -> Vec<EventKind> {
                     text: answer.trim().to_string(),
                 });
             }
-            kinds.push(turn_end(answer));
+            kinds.push(match delegated_stop(payload) {
+                Some(names) => EventKind::Delegated {
+                    description: cut(&names),
+                },
+                None => turn_end(answer),
+            });
             kinds
         }
         "SessionEnd" if payload["reason"] == "prompt_input_exit" => vec![EventKind::Ended],
@@ -231,20 +239,44 @@ fn questions(input: &Value) -> Vec<Question> {
         .collect()
 }
 
-/// A prompt or a compaction begins a turn, a Stop ends it whatever runs in the background (a
-/// long-lived task never finishes, a question waits for the person), the compaction's end leaves
-/// it at its prompt with no Stop; a subagent's (agent_id set) are not the session's. Claude Code
-/// runs no hook on an Esc.
+/// A prompt or a compaction begins a turn, a Stop ends it unless background subagents still run
+/// and it asks nothing (Claude Code resumes it with a hand-back prompt when one finishes; a shell or
+/// monitor may never finish, a question waits for the person), the compaction's end leaves it at
+/// its prompt with no Stop; a subagent's (agent_id set) are not the session's. Claude Code runs no
+/// hook on an Esc.
 pub fn turn(payload: &Value) -> Option<Turn> {
     if payload.get("agent_id").is_some() {
         return None;
     }
     match payload["hook_event_name"].as_str()? {
         "UserPromptSubmit" | "PreCompact" => Some(Turn::Began),
+        "Stop" if delegated_stop(payload).is_some() => None,
         "Stop" => Some(Turn::Ended),
         "PostCompact" => Some(Turn::Idle),
         _ => None,
     }
+}
+
+/// The names a Stop is delegated to: its running subagents, when its message asks nothing.
+fn delegated_stop(payload: &Value) -> Option<String> {
+    let answer = payload["last_assistant_message"].as_str().unwrap_or("");
+    if matches!(turn_end(answer), EventKind::Waiting { .. }) {
+        return None;
+    }
+    running_subagents(&payload["background_tasks"])
+}
+
+/// The descriptions of the Stop's running or pending subagents, joined with ", "; None when none
+/// runs. Shells and monitors are left out: a dev server or an Artifact watch never finishes.
+fn running_subagents(tasks: &Value) -> Option<String> {
+    let names: Vec<&str> = tasks
+        .as_array()?
+        .iter()
+        .filter(|task| task["type"] == SUBAGENT_TASK)
+        .filter(|task| task["status"] == "running" || task["status"] == "pending")
+        .map(|task| task["description"].as_str().unwrap_or("a subagent"))
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// tasks from "ok, N/M done", or blocked "item: note" when the item is reported blocked.

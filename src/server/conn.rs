@@ -33,7 +33,10 @@ use crate::threads;
 pub(super) struct Conn {
     /// Kept to shut its reading side when the connection is dropped.
     stream: UnixStream,
-    outbox: Outbox,
+    /// None once muted: the server writes to it no more.
+    outbox: Option<Outbox>,
+    /// When it was muted; what its client sent is still handled until `Timing::linger` after.
+    muted_at: Option<Instant>,
     peer: Option<Peer>,
     role: Option<Role>,
 }
@@ -205,7 +208,8 @@ impl Server {
             conn,
             Conn {
                 stream,
-                outbox,
+                outbox: Some(outbox),
+                muted_at: None,
                 peer: None,
                 role: None,
             },
@@ -242,25 +246,60 @@ impl Server {
             let _ = gone.stream.shutdown(std::net::Shutdown::Read);
         }
         let peer = gone.and_then(|gone| gone.peer);
+        self.detach(conn, peer.as_ref());
+    }
+
+    /// Stops writing to a connection that hung up or stopped reading, `why` logged; what its
+    /// client sent is still handled until it hangs up or `Timing::linger` passes, so a UI's
+    /// StopServer just before it quits still stops the server. It is the attached UI no more.
+    pub(super) fn mute(&mut self, conn: ConnId, why: &str) {
+        let Some(open) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        // Dropped, the Outbox's thread shuts the writing side once it ends.
+        if open.outbox.take().is_none() {
+            return;
+        }
+        open.muted_at = Some(Instant::now());
+        let peer = open.peer.clone();
+        let who = peer
+            .as_ref()
+            .map_or_else(|| "a connection".to_string(), ToString::to_string);
+        server_log::write((self.clock)(), &format!("stopped writing to {who}: {why}"));
+        self.detach(conn, peer.as_ref());
+    }
+
+    /// Drops every connection muted longer than `Timing::linger` ago.
+    pub(super) fn drop_lingering(&mut self) {
+        let linger = self.timing.linger;
+        let over: Vec<ConnId> = self
+            .conns
+            .iter()
+            .filter(|(_, open)| open.muted_at.is_some_and(|at| at.elapsed() >= linger))
+            .map(|(conn, _)| *conn)
+            .collect();
+        for conn in over {
+            self.drop_conn(conn);
+        }
+    }
+
+    /// The attached UI leaving, logged.
+    fn detach(&mut self, conn: ConnId, peer: Option<&Peer>) {
         if self.attached == Some(conn) {
             self.attached = None;
-            let who = peer.map_or_else(|| "a ui".to_string(), |peer| peer.to_string());
+            let who = peer.map_or_else(|| "a ui".to_string(), ToString::to_string);
             server_log::write((self.clock)(), &format!("ui left: {who}"));
         }
     }
 
-    /// Queues one message; a connection that cannot take it is logged and dropped.
+    /// Queues one message; a connection that cannot take it is logged and muted, one muted
+    /// already gets nothing.
     pub(super) fn send_to(&mut self, conn: ConnId, message: &ServerMsg) {
-        let Some(open) = self.conns.get(&conn) else {
+        let Some(outbox) = self.conns.get(&conn).and_then(|open| open.outbox.as_ref()) else {
             return;
         };
-        if let Err(error) = open.outbox.send(message) {
-            let who = open
-                .peer
-                .as_ref()
-                .map_or_else(|| "a connection".to_string(), ToString::to_string);
-            server_log::write((self.clock)(), &format!("dropped {who}: {error:#}"));
-            self.drop_conn(conn);
+        if let Err(error) = outbox.send(message) {
+            self.mute(conn, &format!("{error:#}"));
         }
     }
 

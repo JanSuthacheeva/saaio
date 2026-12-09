@@ -28,9 +28,21 @@ All notable changes to saaio are listed here. The format follows
 
 - On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
   `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
+- Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
+  session running on a busy machine while the focused pane printed, though the UI said it
+  stopped.
+- A Claude Code worker or master whose turn ends while its background subagents still run shows
+  `delegated` with their names, instead of `done` or `idle`, and the master is no longer woken
+  for it; it turns `idle` or `done` once a turn ends with none left running
+  ([flows.md](docs/flows.md#claude-code)).
 - A Claude Code worker whose kind calls a skill you have not installed, such as `ship-feature`,
   no longer waits forever at `working`: `saaio start` sends a built-in prompt that calls no skill
   and says so ([configuration.md](docs/configuration.md#without-matching-skills)).
+- A worker or the master stopped before its first message, for example on Claude Code's
+  folder-trust question, starts fresh instead of failing with `No conversation found`
+  ([ui.md](docs/ui.md#after-a-crash-or-a-reboot)).
+- `saaio remove` or `saaio clear` within a few seconds of a worker reopening no longer opens
+  the worker again and reports its pane as `timed out`.
 - Esc in a Claude Code worker or master ends its turn in saaio too: the spinner stops, the flow
   shows `idle interrupted`, lines queued with `saaio send --type` are typed and `waits turn`
   clears. saaio answers Claude Code's status query and reads its reports (OSC 7501), which

@@ -17,7 +17,7 @@ use crate::adapter::Adapter;
 use crate::binaries::Binary;
 use crate::config::Agent;
 use crate::event::{Event as LogEvent, EventKind};
-use crate::fixtures::{self, executable};
+use crate::fixtures::{self, executable, warm_executable};
 use crate::id::FlowId;
 use crate::identity;
 use crate::launch::pane::HOSTED;
@@ -56,6 +56,10 @@ fn quick() -> Timing {
         unstarted: Duration::from_secs(30),
         hello: Duration::from_millis(500),
         write: Duration::from_secs(2),
+        linger: PATIENCE,
+        // As long as the tests' patience, so a slow machine never mistakes a failed start for the
+        // agent's own exit.
+        resume_grace: PATIENCE,
     }
 }
 
@@ -109,6 +113,7 @@ fn start_timed(
         theme: Some(dir.join("config/theme.toml")),
         cwd: std::env::current_dir().unwrap(),
         trust: Some(trust_in(dir)),
+        claude_home: dir.join("claude"),
     };
     let thread_paths = paths.clone();
     let store = Store::at(dir.to_path_buf());
@@ -305,7 +310,7 @@ fn tells_the_ui_where_the_masters_turn_stands_from_its_start() {
     });
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// A flow with a worktree at dir/<name>, as `saaio start` leaves it.
@@ -393,7 +398,7 @@ fn stuck_claude(dir: &Path, lines: &[&str]) -> Agent {
         "#!/bin/sh\nprintf '%s\\r\\n' {}\nexec cat\n",
         quoted.join(" ")
     );
-    executable(&path, &script);
+    warm_executable(&path, &script);
     Agent {
         command: vec![path.display().to_string()],
         prompt: None,
@@ -559,6 +564,130 @@ fn a_failed_resume_retries_fresh_before_blocking() {
     stop(&paths, handle);
 }
 
+/// A fake Claude Code that touches `resumed` in its folder when it resumes, else `fresh`.
+fn fake_claude_code(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed ;; *) touch fresh ;; esac\nexec cat\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+/// A flow whose worker ran once in saaio ui: its window is HOSTED.
+fn hosted_flow(store: &Store, dir: &Path, name: &str, agent: &str) -> FlowId {
+    let id = started_flow(store, dir, name, agent);
+    store
+        .append(
+            id,
+            &LogEvent::new(
+                2,
+                EventKind::Workspace {
+                    path: dir.join(name).display().to_string(),
+                    branch: Some(format!("flow/{name}")),
+                    slot: Some(1),
+                    window: Some(HOSTED.into()),
+                    agent: agent.into(),
+                    base: None,
+                },
+            ),
+        )
+        .unwrap();
+    id
+}
+
+#[test]
+fn a_claude_code_worker_with_no_conversation_starts_fresh() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    hosted_flow(&store, dir.path(), "untrusted", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("untrusted");
+    wait_until("the worker never started fresh", || {
+        folder.join("fresh").exists()
+    });
+    assert!(!folder.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_worker_with_a_transcript_resumes() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "talked", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("talked");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    assert!(!folder.join("fresh").exists());
+    stop(&paths, handle);
+}
+
+/// A fake Claude Code that keeps its transcripts elsewhere: its first command fails at once, as
+/// Claude Code refuses a session id it already used; its resume touches `resumed` in its folder.
+fn fake_claude_code_kept_elsewhere(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-elsewhere");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) touch resumed; exec cat ;; esac\necho 'Error: Session ID is already in use.'\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+#[test]
+fn a_claude_code_worker_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "elsewhere", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_kept_elsewhere(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+
+    let folder = dir.path().join("elsewhere");
+    wait_until("the worker never resumed", || {
+        folder.join("resumed").exists()
+    });
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(
+        !store
+            .events(id)
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Blocked { .. }))
+    );
+    stop(&paths, handle);
+}
+
 #[test]
 fn an_exited_idle_worker_keeps_its_state() {
     let dir = TempDir::new().unwrap();
@@ -596,7 +725,7 @@ fn an_exited_idle_worker_keeps_its_state() {
     let flow = fold::fold(id, &store.events(id).unwrap(), None, 3).unwrap();
     assert_eq!(flow.state, State::Idle);
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -681,7 +810,7 @@ fn opens_a_pane_for_every_started_flow_and_marks_it_hosted() {
     });
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -740,7 +869,7 @@ fn a_worker_whose_start_cannot_be_recorded_never_starts() {
         "an agent the next server could not resume ran"
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -797,7 +926,7 @@ fn a_worker_whose_agent_could_not_start_starts_fresh_when_reopened() {
     assert_eq!(status_of(&panes, id), Some(PaneStatus::Running));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -830,7 +959,7 @@ fn closes_a_flow_pane_on_request_and_says_when_there_is_none() {
         "deliberately closing a working pane must not block its flow"
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
     assert_eq!(
         crate::client::close_flow(&paths.socket, csv, Duration::from_secs(1)).unwrap(),
         crate::client::Closing::NoServer
@@ -870,7 +999,7 @@ fn closing_a_flow_that_does_not_exist_yet_never_keeps_it_from_opening() {
     let mut panes = Vec::new();
     wait_for(&mut ui, &mut panes, id, Some(&PaneStatus::Running));
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// Reads messages until the UI's pane list shows `want` for the flow.
@@ -949,7 +1078,7 @@ fn reopens_an_exited_worker_but_refuses_finished_flows() {
     wait_for(&mut ui, &mut panes, done, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -985,7 +1114,7 @@ fn reopen_reads_an_end_event_before_the_board_refreshes() {
     wait_for(&mut ui, &mut panes, id, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1019,7 +1148,7 @@ fn reopen_refuses_to_launch_when_the_flow_log_is_unreadable() {
     wait_for(&mut ui, &mut panes, id, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1043,7 +1172,7 @@ fn ends_every_unfinished_flow_before_a_stop_when_asked() {
 
     proto::write_msg(&mut ui, &ClientMsg::EndFlows).unwrap();
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 
     let ends = |id: FlowId| {
         store
@@ -1081,7 +1210,7 @@ fn a_ui_that_attaches_again_starts_on_the_master() {
     assert_eq!(frame.key, PaneKey::Master);
     assert_eq!(frame.history, None);
     proto::write_msg(&mut again, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// Whether the server closed `stream` without a word.
@@ -1261,6 +1390,7 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
         )]),
         Timing {
             write: stall,
+            linger: Duration::ZERO,
             ..quick()
         },
         || 0,
@@ -1271,7 +1401,8 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
     };
     let mut stuck = connect(&paths.socket, Role::Attach { size });
 
-    // Dropped once its writer waited `stall` on it: twice when a write got partway first.
+    // Muted once its writer waited `stall` on it (twice when a write got partway first), then
+    // dropped at the server's next look, since it lingers no time.
     let deadline = Instant::now() + 2 * stall + PATIENCE;
     while proto::write_msg(&mut stuck, &ClientMsg::Input(Vec::new())).is_ok() {
         assert!(Instant::now() < deadline, "the stuck ui was never dropped");
@@ -1326,6 +1457,42 @@ fn a_pane_that_prints_without_pause_slows_nobody() {
         );
     }
     stop(&paths, handle);
+}
+
+#[test]
+fn a_ui_that_hangs_up_right_after_stopserver_stops_the_server() {
+    let dir = TempDir::new().unwrap();
+    let flood = vec!["sh".into(), "-c".into(), "exec yes 0123456789abcdef".into()];
+    let (paths, handle) = start_with(
+        dir.path(),
+        Agent {
+            command: flood.clone(),
+            prompt: None,
+            adapter: None,
+            resume: Some(flood),
+        },
+    );
+    let size = Size { cols: 20, rows: 4 };
+    let mut ui = connect(&paths.socket, Role::Attach { size });
+    assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
+
+    // Frames it leaves unread fill its socket, the server's writer waits on it, and the hangup
+    // fails that write at once: as a UI quits with the prefix, Q, y on a busy machine. The pane
+    // changes every frame, so five looks without a byte more mean the socket is full.
+    let (mut unread, mut steady) = (0, 0);
+    wait_until("the server never filled the ui's socket", || {
+        let now = rustix::io::ioctl_fionread(&ui).unwrap();
+        steady = if now > 0 && now == unread {
+            steady + 1
+        } else {
+            0
+        };
+        unread = now;
+        steady == 5
+    });
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    drop(ui);
+    joined(handle);
 }
 
 #[test]
@@ -1574,7 +1741,50 @@ fn a_second_ui_takes_over_and_an_old_protocol_is_refused() {
     );
 
     proto::write_msg(&mut second, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
+}
+
+#[test]
+fn starts_a_claude_code_master_fresh_when_it_kept_no_conversation() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code(dir.path()));
+
+    wait_until("the master never started fresh", || {
+        home.join("fresh").exists()
+    });
+    assert!(!home.join("resumed").exists());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_fresh_for_want_of_a_transcript_resumes_when_refused() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_kept_elsewhere(dir.path()));
+
+    wait_until("the master never resumed", || home.join("resumed").exists());
+    stop(&paths, handle);
 }
 
 #[test]
@@ -1633,7 +1843,7 @@ fn starts_the_master_fresh_when_its_session_cannot_be_resumed() {
         }
     }
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1660,6 +1870,12 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
     let mut ui = connect(&paths.socket, Role::Attach { size });
     assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    joined(handle);
+}
+
+/// Waits for the server thread to end, at most PATIENCE, and fails if it failed.
+fn joined(handle: thread::JoinHandle<Result<()>>) {
+    wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
 }
 
@@ -1813,7 +2029,7 @@ fn types_the_masters_message_into_an_idle_codex_worker_once() {
         },
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1852,7 +2068,7 @@ fn never_types_into_a_session_that_had_no_turn_or_a_claude_worker() {
         },
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// A Claude Code stand-in that keeps each line typed into it in `typed` and, as its prompt hook
@@ -2187,7 +2403,7 @@ fn passes_on_what_the_pane_in_view_copies_and_nothing_else() {
     };
     assert_eq!(copied, "hi", "the worker is not in view");
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 fn now() -> u64 {
@@ -2409,4 +2625,134 @@ fn a_pane_that_prints_for_every_line_typed_never_stalls_the_server() {
     );
     stop(&paths, handle);
     reader.join().unwrap();
+}
+
+/// Closes a Claude Code worker right after the server opened it, within `Timing::resume_grace`: with a
+/// transcript it resumed, without one it started fresh in place of a resume.
+fn close_within_the_grace(transcript: bool) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "closed", "fake-claude");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    if transcript {
+        fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    }
+    let claude = fake_claude_code(dir.path());
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("fake-claude".to_string(), claude)]),
+    );
+    let mut ui = connect(
+        &paths.socket,
+        Role::Attach {
+            size: Size { cols: 30, rows: 4 },
+        },
+    );
+    let mut panes = Vec::new();
+    wait_for(&mut ui, &mut panes, id, Some(&PaneStatus::Running));
+    let folder = dir.path().join("closed");
+    let first = if transcript { "resumed" } else { "fresh" };
+    wait_until("the worker never started", || folder.join(first).exists());
+    fs::remove_file(folder.join(first)).unwrap();
+
+    let closed = crate::client::close_flow(&paths.socket, id, PATIENCE);
+
+    assert_eq!(closed.unwrap(), crate::client::Closing::Closed);
+    wait_for(&mut ui, &mut panes, id, None);
+    thread::sleep(WATCH_EVERY * 2);
+    assert!(!folder.join("fresh").exists(), "reopened fresh");
+    assert!(!folder.join("resumed").exists(), "reopened as a resume");
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    joined(handle);
+}
+
+#[test]
+fn a_resumed_worker_closed_at_once_stays_closed() {
+    close_within_the_grace(true);
+}
+
+#[test]
+fn a_worker_fresh_in_place_of_a_resume_closed_at_once_stays_closed() {
+    close_within_the_grace(false);
+}
+
+/// A fake Claude Code that fails at once both fresh and resumed, adding a line to `runs` in its
+/// folder for each start: `resume` or `fresh`.
+fn fake_claude_code_failing(dir: &Path) -> Agent {
+    let script = dir.join("fake-claude-failing");
+    executable(
+        &script,
+        "#!/bin/sh\ncase \" $* \" in *\" --resume \"*) echo resume >> runs ;; *) echo fresh >> runs ;; esac\nexit 1\n",
+    );
+    let script = script.display().to_string();
+    Agent {
+        command: vec![script.clone(), "--session-id".into(), "{id}".into()],
+        prompt: Some(String::new()),
+        adapter: Some(Adapter::ClaudeCode),
+        resume: Some(vec![script, "--resume".into(), "{id}".into()]),
+    }
+}
+
+fn runs(folder: &Path) -> Vec<String> {
+    fs::read_to_string(folder.join("runs"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_claude_code_worker_refused_fresh_and_resumed_is_blocked() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "refused", "fake-claude");
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    let claude = fake_claude_code_failing(dir.path());
+    // Both starts fail at once, long before saaio calls a start that began no turn stalled.
+    let timing = Timing {
+        first_turn_grace: PATIENCE,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("fake-claude".to_string(), claude)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+
+    let blocked = || {
+        store
+            .events(id)
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::Blocked { .. }))
+            .count()
+    };
+    wait_until("the worker was never blocked", || blocked() > 0);
+    thread::sleep(WATCH_EVERY * 2);
+    let folder = dir.path().join("refused");
+    let runs = runs(&folder);
+    assert_eq!(runs, ["fresh", "resume"]);
+    assert_eq!(blocked(), 1);
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_claude_code_master_refused_fresh_and_resumed_stops_there() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("master");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(dir.path().join("claude/projects/-x")).unwrap();
+    fs::write(
+        dir.path().join("master.json"),
+        format!(
+            r#"{{"session": "5e55a000-0000-4000-8000-000000000000", "cwd": "{}"}}"#,
+            home.display()
+        ),
+    )
+    .unwrap();
+    let (paths, handle) = start_with(dir.path(), fake_claude_code_failing(dir.path()));
+
+    wait_until("the master never resumed", || runs(&home).len() >= 2);
+    thread::sleep(WATCH_EVERY * 2);
+    let runs = runs(&home);
+    assert_eq!(runs, ["fresh", "resume"]);
+    stop(&paths, handle);
 }

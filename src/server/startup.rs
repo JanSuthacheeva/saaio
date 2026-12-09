@@ -1,5 +1,5 @@
-//! A worker that exited while working, and a worker that began no first turn: stalled, or held
-//! by a dialog it reported
+//! A worker that exited while working or delegated, and a worker that began no first turn:
+//! stalled, or held by a dialog it reported
 
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ const STALL_LINES: usize = 12;
 const STALL_CHARS: usize = 800;
 
 impl Server {
-    /// Blocks a flow whose worker process ended while the flow still says working.
+    /// Blocks a flow whose worker process ended while the flow still says working or delegated.
     pub(super) fn notice_exited_worker(&mut self, key: &PaneKey, code: Option<u32>) {
         let PaneKey::Flow(id) = *key else {
             return;
@@ -153,10 +153,10 @@ pub(super) fn dialog_question(need: Option<Need>, message: Option<&str>) -> Stri
     }
 }
 
-/// A real worker pane ended while the latest flow state still says working.
+/// A real worker pane ended while the latest flow state still says working or delegated.
 fn exited_while_working(flow: &FlowView, status: Option<&PaneStatus>) -> bool {
     !flow.is_plain()
-        && flow.state == State::Working
+        && matches!(flow.state, State::Working | State::Delegated)
         && matches!(status, Some(PaneStatus::Exited { .. }))
 }
 
@@ -284,6 +284,12 @@ mod tests {
     fn only_an_exited_working_flow_needs_an_exit_blocker() {
         let exited = PaneStatus::Exited { code: Some(0) };
         assert!(exited_while_working(&flow(), Some(&exited)));
+        let mut delegated = flow();
+        delegated.state = State::Delegated;
+        assert!(
+            exited_while_working(&delegated, Some(&exited)),
+            "its subagents died with it"
+        );
         assert!(!exited_while_working(&flow(), Some(&PaneStatus::Running)));
         assert!(!exited_while_working(&flow(), None));
         let mut plain = flow();

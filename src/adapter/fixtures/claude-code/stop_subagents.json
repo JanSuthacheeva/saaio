@@ -1,0 +1,31 @@
+{
+ "session_id": "353bc4b2-299e-460d-be47-f0fcd38eda36",
+ "transcript_path": "/home/dev/.claude/projects/-repo/353bc4b2-299e-460d-be47-f0fcd38eda36.jsonl",
+ "cwd": "/repo",
+ "scratchpad_dir": "/tmp/claude/scratchpad",
+ "prompt_id": "8a339638-994c-4dcb-a4d9-46c46a2c3854",
+ "permission_mode": "auto",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": false,
+ "last_assistant_message": "Both sleeper agents are running in the background.",
+ "background_tasks": [
+  {
+   "id": "af4745704386a1d6b",
+   "type": "subagent",
+   "status": "running",
+   "description": "sleeper A",
+   "agent_type": "general-purpose"
+  },
+  {
+   "id": "a0264c0183cbd2c40",
+   "type": "subagent",
+   "status": "running",
+   "description": "sleeper B",
+   "agent_type": "general-purpose"
+  }
+ ],
+ "session_crons": []
+}
