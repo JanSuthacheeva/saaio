@@ -160,6 +160,6 @@ a Codex that reports nothing (0.172) still gets the stall guess.
   through `Terminal::feed`, `Fed`, `Server::startup_dialog`, `wait_on_dialog` and
   `dialog_question`; a test that a startup record leaves the pane's main status alone
 - [x] HANDOVER.md verified facts, CHANGELOG Unreleased (Fixed), CLAUDE.md plan list
-- [ ] End-to-end: run reproduction 2 again and see `waiting` within the first 5 s with the question
+- [x] End-to-end: run reproduction 2 again and see `waiting` within the first 5 s with the question
   `the hooks review holds the first turn: answer it in its pane`; with codex 0.172.0 on PATH the
   stall guess still comes at 30 s
