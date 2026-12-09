@@ -571,9 +571,14 @@ fn every_session_waits_for_news_at_its_start_and_each_turn_end() {
     let worker: Value = serde_json::from_str(&settings(Path::new("/bin/saaio"))).unwrap();
     let master: Value = serde_json::from_str(&master_settings(Path::new("/bin/saaio"))).unwrap();
 
+    assert_eq!(WAIT_EVENTS, ["SessionStart", "Stop", "StopFailure"]);
     assert_eq!(
-        WAIT_EVENTS,
-        ["SessionStart", "Stop", "StopFailure", "Interrupt"]
+        worker["hooks"]["Interrupt"][0]["hooks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "an Interrupt's waiter would never wake it and take over from one that does"
     );
     for event in WAIT_EVENTS {
         let hooks = worker["hooks"][event][0]["hooks"].as_array().unwrap();

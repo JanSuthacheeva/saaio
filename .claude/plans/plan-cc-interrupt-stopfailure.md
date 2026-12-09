@@ -10,8 +10,8 @@ only record of an Esc and a failed turn in a Claude Code session. The server's O
 is deleted (Codex already hooks its interrupts, so it has no user left); its failed-turn rule stays
 for Codex only. Claude Code 2.1.295 to 2.1.334 stop recording an Esc (the flow corrects at its next
 prompt) and log one warning that `Interrupt` is an unknown hook event (they ignore the entry and
-load the other hooks; read from the 2.1.334 bundle). Both new events also arm the `saaio wait`
-waiter, as Stop does.
+load the other hooks; read from the 2.1.334 bundle). StopFailure also arms the `saaio wait`
+waiter, as Stop does; Interrupt does not (see Built).
 
 ## Recorded facts (Claude Code 2.1.339, 2026-12-08)
 
@@ -56,8 +56,8 @@ const EVENTS: [&str; 10] = [
 ];
 
 /// The events that arm a session's waiter: its start (the master starts without a prompt) and
-/// every end of a turn: a Stop, a failure, an interrupt.
-const WAIT_EVENTS: [&str; 4] = ["SessionStart", "Stop", "StopFailure", "Interrupt"];
+/// the end of a turn, a Stop or a failure. Never Interrupt (see Built).
+const WAIT_EVENTS: [&str; 3] = ["SessionStart", "Stop", "StopFailure"];
 
 // translate, main agent only (agent_id payloads still mean nothing):
 "Interrupt" => vec![EventKind::Idle { note: INTERRUPTED.to_string() }],
@@ -156,11 +156,12 @@ Blocked after a failure.
       -> `Store::set_master_turn`
    3. hook -> `turn` -> `mark_busy(Waiter::Master, Busy::Idle)`
    4. server sends the master's turn to the UI.
-4. The waiter after an Esc or a failed turn
-   1. Claude Code -> `saaio wait` (asyncRewake, armed on Interrupt and StopFailure)
+4. The waiter after a failed turn
+   1. Claude Code -> `saaio wait` (asyncRewake, armed on StopFailure)
    2. `wait` takes over from any earlier waiter and sleeps until news -> exit 2 wakes the session.
-   - Before: a turn the waiter woke that ended on an Esc or an error left no waiter until the
-     next Stop.
+   - Before: a turn the waiter woke that ended on an error left no waiter until the next Stop.
+   - An Esc arms none: the earlier waiter, still running, wakes the session. A turn the waiter
+     woke that ends on an Esc still leaves no waiter until the next Stop.
 
 ## Test seams
 
@@ -189,13 +190,21 @@ Blocked after a failure.
    CLAUDE.md's `program_status.rs` line and plan list, CHANGELOG under Unreleased, the
    background-agents plan's open note on Esc.
 
+## Built
+
+- `WAIT_EVENTS` leaves Interrupt out. The end-to-end run showed a master message delivered after an
+  Esc but the worker never woken, its busy mark stuck at `turn`. Checked on plain Claude Code
+  2.1.340: an asyncRewake hook on Interrupt runs and exits 2, and nothing wakes; one on
+  SessionStart still wakes the session after an Esc; one on StopFailure wakes it. An Interrupt
+  waiter took over from the SessionStart or Stop one, so it broke waking.
+
 ## Tasks
 
 - [x] Add the four recorded fixtures under `src/adapter/fixtures/claude-code/`
 - [x] Add `adapter::INTERRUPTED` and use it in `codex::translate`
 - [x] Claude Code: `Interrupt` in EVENTS, `translate` -> Idle interrupted, `turn` -> Turn::Idle, with fixture tests (both reasons, a subagent's payload)
 - [x] Claude Code: `StopFailure` in EVENTS, `failure(payload)`, `translate` -> Blocked, `turn` -> Turn::Ended, with fixture tests (rate limit, server error, no message, no error, long message)
-- [x] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
+- [x] Claude Code: arm the waiter on StopFailure (`WAIT_EVENTS`; not Interrupt, see Built), settings tests for 10 events and 3 waiter events
 - [x] `Adapter::hooks_failed_turn` replaces `hooks_interrupt`; `failed_turn` gates on it; remove `interrupted`, `Server::interrupt` and the idle branch with their unit tests
 - [x] Server tests: drop the three Esc tests, move the master failed-turn test to a Codex stand-in, add a Claude Code error report that blocks nothing
 - [x] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
