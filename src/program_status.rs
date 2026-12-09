@@ -220,7 +220,7 @@ impl Report {
 
 /// One OSC 7501 body (between `7501;` and the terminator): None when it breaks the spec
 /// (no or unknown state, bad base64, a control character) or is a child record other than a
-/// startup dialog's (`id=startup/<dialog>`).
+/// startup dialog's (`id=startup/<dialog>`, a name without control characters).
 pub fn parse(body: &[u8]) -> Option<Sequence> {
     if body.iter().any(u8::is_ascii_control) {
         return None;
@@ -249,7 +249,7 @@ pub fn parse(body: &[u8]) -> Option<Sequence> {
     let dialog = match id {
         Some(id) => Some(
             id.strip_prefix("startup/")
-                .filter(|name| !name.is_empty())?,
+                .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))?,
         ),
         None => None,
     };
@@ -619,6 +619,7 @@ mod tests {
         assert_eq!(parse(b"state=clear:id=task-1"), None);
         assert_eq!(parse(b"state=blocked:id=startup/"), None);
         assert_eq!(parse(b"state=blocked:id=startup"), None);
+        assert_eq!(parse("state=blocked:id=startup/a\u{85}b".as_bytes()), None);
     }
 
     fn startup(dialog: &str, report: Option<Report>) -> Sequence {
