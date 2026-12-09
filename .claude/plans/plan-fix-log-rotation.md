@@ -155,7 +155,7 @@ itself, so server.log is one file for good and no lookup can race a name change.
 - [x] Remove `follow` and the `.1` half of `writes_to`; `serve` calls `rotate_at` in its place; update
   the doc comments of `open` and `ensure_server`
 - [x] docs/files.md and CHANGELOG `## [Unreleased]` Fixed
-- [ ] End-to-end: run the whole lib suite three at a time in a loop for 40 runs with the traced
+- [x] End-to-end: run the whole lib suite three at a time in a loop for 40 runs with the traced
   stress test added temporarily (removed after) and see no bad round; run the racing test in a
   scratch `SAAIO_HOME` UI-less e2e: start a server there (`saaio --stop` after), fill server.log
   past 1 MiB with appends from several `saaio hook` calls and see server.log.1 hold the old
