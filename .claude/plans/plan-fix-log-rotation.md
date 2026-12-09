@@ -105,7 +105,9 @@ itself, so server.log is one file for good and no lookup can race a name change.
 - Lines written without the lock between the copy and the truncate would be lost, so every
   writer writes under the lock: `append` opens the log, and under its flock rotates and writes;
   the server's `write` goes through `write_stderr(bytes: &[u8])`, which takes the flock on a
-  duplicate of stderr (server.log in a server `ensure_server` started) around the write. The
+  duplicate of stderr (server.log in a server `ensure_server` started) around the write, one
+  thread at a time (a `WRITING` mutex: the server's threads share stderr's open file, so its
+  flock is one for all of them and the first to unlock would let it go under the others). The
   panic hook writes its line and backtrace in one such write. A lock the file system refuses is
   no lock, as now. (Built so instead of one `append_locked(file, cap, bytes)`: the server's
   stderr has no path to rotate through, so the server rotates on its tick, below.)

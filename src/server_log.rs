@@ -7,6 +7,7 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::panic::Location;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::{process, thread};
 
 use crate::private;
@@ -126,8 +127,13 @@ fn write_stderr(bytes: &[u8]) {
     }
 }
 
-/// Writes `bytes` to `file` under its flock.
+/// Taken around a write to stderr: its flock is one for every thread, since they share stderr's
+/// open file, and the first to unlock it would let it go under the others.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// Writes `bytes` to `file` under its flock, one thread at a time.
 fn write_locked(file: &File, bytes: &[u8]) -> io::Result<()> {
+    let _turn = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     locked(file, File::lock, |mut file| file.write_all(bytes))
 }
 
@@ -272,6 +278,27 @@ mod tests {
             thread::sleep(std::time::Duration::from_millis(100));
             assert_eq!(fs::read_to_string(&log).unwrap(), "");
             holder.unlock().unwrap();
+            writing.join().unwrap();
+        });
+
+        assert_eq!(fs::read_to_string(&log).unwrap(), "line\n");
+    }
+
+    #[test]
+    fn a_write_keeps_the_lock_another_thread_holds_on_the_same_file() {
+        let dir = TempDir::new().unwrap();
+        let log = dir.path().join("server.log");
+        let stderr = open(&log, CAP).unwrap();
+        let shared = stderr.try_clone().unwrap();
+        let turn = WRITING.lock().unwrap();
+        stderr.lock().unwrap();
+
+        thread::scope(|scope| {
+            let writing = scope.spawn(|| write_locked(&shared, b"line\n").unwrap());
+            thread::sleep(std::time::Duration::from_millis(100));
+            assert!(File::open(&log).unwrap().try_lock().is_err());
+            stderr.unlock().unwrap();
+            drop(turn);
             writing.join().unwrap();
         });
 
