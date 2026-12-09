@@ -140,7 +140,7 @@ a Codex that reports nothing (0.172) still gets the stall guess.
 
 ## Tasks
 
-- [ ] Add `reads_a_startup_dialogs_own_record` in `src/program_status.rs` tests: the three recorded
+- [x] Add `reads_a_startup_dialogs_own_record` in `src/program_status.rs` tests: the three recorded
   bodies parse to `Sequence::Startup` with their dialog and report, `state=working:id=task-1`
   still None (fails today: `left: None, right: Some(Startup(..))`), then make `parse` read
   `id=startup/<dialog>`; extend `strategies.rs` and the property tests to startup records

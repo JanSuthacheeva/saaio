@@ -135,6 +135,7 @@ impl Terminal {
                     self.statuses.push(status);
                     continue;
                 }
+                Sequence::Startup(_) => continue,
             };
             self.listener
                 .replies
