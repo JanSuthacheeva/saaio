@@ -124,6 +124,10 @@ itself, so server.log is one file for good and no lookup can race a name change.
   server.log.1 past 1 MiB, and `saaio bug-report` still reads both files.
 - `private::write_atomic` renames over an existing name (not hit in 300 000 rounds); no other
   `fs::rename` in production code.
+- `tests/cli/server.rs` `a_server_whose_log_moved_aside_before_it_looked_writes_to_the_new_log`
+  pinned `follow` and goes with it: nothing renames server.log any more. Only an older saaio
+  binary still running across an update can move it aside under a server; that server then
+  writes to server.log.1 until it restarts, which `saaio bug-report` still reads.
 - docs/files.md: "Moved to `server.log.1` once it passes 1 MiB" becomes "copied to".
 - CHANGELOG `## [Unreleased]` Fixed: server.log could stop rotating on macOS, its lines going
   to server.log.1.
