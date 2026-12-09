@@ -11,12 +11,13 @@ use crate::event::{Choice, EventKind, Question};
 use crate::workflow::Workflow;
 
 /// The hook events saaio listens to.
-const EVENTS: [&str; 9] = [
+const EVENTS: [&str; 10] = [
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
     "PermissionRequest",
     "Stop",
+    "StopFailure",
     "Interrupt",
     "SessionEnd",
     "PreCompact",
@@ -194,27 +195,49 @@ pub fn translate(payload: &Value, workflow: &Workflow) -> Vec<EventKind> {
                 permission: true,
             }]
         }
-        "Stop" => {
-            let answer = payload["last_assistant_message"].as_str().unwrap_or("");
-            let mut kinds = Vec::new();
-            if !answer.trim().is_empty() {
-                kinds.push(EventKind::Answer {
-                    text: answer.trim().to_string(),
-                });
-            }
-            kinds.push(match delegated_stop(payload) {
-                Some(names) => EventKind::Delegated {
-                    description: cut(&names),
-                },
-                None => turn_end(answer),
-            });
-            kinds
-        }
+        "Stop" => stop(payload),
+        "StopFailure" => vec![EventKind::Blocked {
+            reason: failure(payload),
+        }],
         "Interrupt" => vec![EventKind::Idle {
             note: INTERRUPTED.to_string(),
         }],
         "SessionEnd" if payload["reason"] == "prompt_input_exit" => vec![EventKind::Ended],
         _ => Vec::new(),
+    }
+}
+
+/// A Stop's events: its answer, then the turn's end, or delegated to its running subagents.
+fn stop(payload: &Value) -> Vec<EventKind> {
+    let answer = payload["last_assistant_message"].as_str().unwrap_or("");
+    let mut kinds = Vec::new();
+    if !answer.trim().is_empty() {
+        kinds.push(EventKind::Answer {
+            text: answer.trim().to_string(),
+        });
+    }
+    kinds.push(match delegated_stop(payload) {
+        Some(names) => EventKind::Delegated {
+            description: cut(&names),
+        },
+        None => turn_end(answer),
+    });
+    kinds
+}
+
+/// What a StopFailure failed on: "turn failed: rate_limit: API Error: Rate limit reached",
+/// "turn failed: rate_limit" without a message, "unknown" without an error, cut to
+/// REPORT_TEXT_LIMIT.
+fn failure(payload: &Value) -> String {
+    let error = payload["error"].as_str().unwrap_or("unknown");
+    let message = payload["last_assistant_message"]
+        .as_str()
+        .unwrap_or("")
+        .trim();
+    if message.is_empty() {
+        cut(&format!("turn failed: {error}"))
+    } else {
+        cut(&format!("turn failed: {error}: {message}"))
     }
 }
 
@@ -245,8 +268,8 @@ fn questions(input: &Value) -> Vec<Question> {
 
 /// A prompt or a compaction begins a turn, a Stop ends it unless background subagents still run
 /// and it asks nothing (Claude Code resumes it with a hand-back prompt when one finishes; a shell or
-/// monitor may never finish, a question waits for the person), the compaction's end leaves it at
-/// its prompt with no Stop, as does an interrupt (an Esc, whoever and however); a subagent's
+/// monitor may never finish, a question waits for the person), and so does a StopFailure, even
+/// beside them; the compaction's end leaves it at its prompt with no Stop, as does an interrupt (an Esc, whoever and however); a subagent's
 /// (agent_id set) are not the session's.
 pub fn turn(payload: &Value) -> Option<Turn> {
     if payload.get("agent_id").is_some() {
@@ -255,7 +278,7 @@ pub fn turn(payload: &Value) -> Option<Turn> {
     match payload["hook_event_name"].as_str()? {
         "UserPromptSubmit" | "PreCompact" => Some(Turn::Began),
         "Stop" if delegated_stop(payload).is_some() => None,
-        "Stop" => Some(Turn::Ended),
+        "Stop" | "StopFailure" => Some(Turn::Ended),
         "PostCompact" | "Interrupt" => Some(Turn::Idle),
         _ => None,
     }

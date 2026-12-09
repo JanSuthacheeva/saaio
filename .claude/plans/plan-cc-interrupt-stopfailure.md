@@ -74,6 +74,8 @@ fn failure(payload: &Value) -> String;
 ```
 
 - `turn`'s doc drops "Claude Code runs no hook on an Esc".
+- Built: `fn stop(payload: &Value) -> Vec<EventKind>`, the Stop arm moved out of `translate`, which
+  the two new arms took past clippy's 100 lines.
 - Both new events get HOOK_TIMEOUT_SECS and no matcher.
 
 ### `src/adapter/codex.rs` (modified)
@@ -192,7 +194,7 @@ Blocked after a failure.
 - [x] Add the four recorded fixtures under `src/adapter/fixtures/claude-code/`
 - [x] Add `adapter::INTERRUPTED` and use it in `codex::translate`
 - [x] Claude Code: `Interrupt` in EVENTS, `translate` -> Idle interrupted, `turn` -> Turn::Idle, with fixture tests (both reasons, a subagent's payload)
-- [ ] Claude Code: `StopFailure` in EVENTS, `failure(payload)`, `translate` -> Blocked, `turn` -> Turn::Ended, with fixture tests (rate limit, server error, no message, no error, long message)
+- [x] Claude Code: `StopFailure` in EVENTS, `failure(payload)`, `translate` -> Blocked, `turn` -> Turn::Ended, with fixture tests (rate limit, server error, no message, no error, long message)
 - [ ] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
 - [ ] `Adapter::hooks_failed_turn` replaces `hooks_interrupt`; `failed_turn` gates on it; remove `interrupted`, `Server::interrupt` and the idle branch with their unit tests
 - [ ] Server tests: drop the three Esc tests, move the master failed-turn test to a Codex stand-in, add a Claude Code error report that blocks nothing

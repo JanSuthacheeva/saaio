@@ -1,6 +1,7 @@
 //! Tests of `claude_code`: recorded payloads as flow events and turns, the `--settings` hooks
 
 use super::*;
+use crate::adapter::REPORT_TEXT_LIMIT;
 use crate::workflow::Phase;
 
 fn fixture(name: &str) -> Value {
@@ -427,6 +428,60 @@ fn an_interrupt_leaves_the_turn_idle_however_it_came() {
     subagent["agent_id"] = json!("a939a6772fbea50e7");
     assert_eq!(translate(&subagent, &phases()), vec![]);
     assert_eq!(turn(&subagent), None, "not the session's turn");
+}
+
+#[test]
+fn a_failed_turn_is_blocked_on_its_error_and_ends_the_turn() {
+    let blocked = |reason: &str| {
+        vec![EventKind::Blocked {
+            reason: reason.to_string(),
+        }]
+    };
+    assert_eq!(
+        events("stop_failure_rate_limit"),
+        blocked(
+            "turn failed: rate_limit: API Error: Server is temporarily limiting requests \
+             (not your usage limit) · Rate limited"
+        )
+    );
+    let server_error = events("stop_failure_server_error");
+    assert!(
+        matches!(&server_error[..], [EventKind::Blocked { reason }]
+            if reason.starts_with("turn failed: server_error: API Error: 529 Overloaded.")),
+        "{server_error:?}"
+    );
+    assert_eq!(turn(&fixture("stop_failure_rate_limit")), Some(Turn::Ended));
+    assert_eq!(
+        turn(&fixture("stop_failure_server_error")),
+        Some(Turn::Ended)
+    );
+    let mut subagent = fixture("stop_failure_rate_limit");
+    subagent["agent_id"] = json!("a939a6772fbea50e7");
+    assert_eq!(translate(&subagent, &phases()), vec![]);
+    assert_eq!(turn(&subagent), None, "not the session's turn");
+}
+
+#[test]
+fn a_failure_without_a_message_or_an_error_still_says_it_failed() {
+    let mut bare = fixture("stop_failure_rate_limit");
+    bare["last_assistant_message"] = json!("  ");
+    assert_eq!(failure(&bare), "turn failed: rate_limit");
+    bare.as_object_mut()
+        .unwrap()
+        .remove("last_assistant_message");
+    assert_eq!(failure(&bare), "turn failed: rate_limit");
+    let mut unknown = fixture("stop_failure_rate_limit");
+    unknown.as_object_mut().unwrap().remove("error");
+    assert_eq!(
+        failure(&unknown),
+        "turn failed: unknown: API Error: Server is temporarily limiting requests \
+         (not your usage limit) · Rate limited"
+    );
+    let mut long = fixture("stop_failure_server_error");
+    long["last_assistant_message"] = json!("x".repeat(500));
+    let cut_short = failure(&long);
+    assert_eq!(cut_short.chars().count(), REPORT_TEXT_LIMIT);
+    assert!(cut_short.starts_with("turn failed: server_error: xxx"));
 }
 
 #[test]
