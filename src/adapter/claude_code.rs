@@ -31,8 +31,8 @@ const TOOL_HOOK_TIMEOUT_SECS: u64 = 1_980;
 /// Seconds Claude Code lets an asyncRewake waiter sleep before it ends it: a week.
 const WAIT_TIMEOUT_SECS: u64 = 604_800;
 /// The events that arm a session's waiter: its start (the master starts without a prompt) and
-/// every turn end.
-const WAIT_EVENTS: [&str; 2] = ["SessionStart", "Stop"];
+/// every end of a turn: a Stop, a failure, an interrupt.
+const WAIT_EVENTS: [&str; 4] = ["SessionStart", "Stop", "StopFailure", "Interrupt"];
 /// plan-progress's report tool, whose answers carry the plan's task counts.
 const PLAN_PROGRESS_TOOL: &str = "mcp__plan-progress__report";
 /// How a Stop's background_tasks name a subagent: it finishes, unlike a shell or a monitor.

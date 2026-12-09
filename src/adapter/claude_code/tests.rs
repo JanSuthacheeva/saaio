@@ -522,10 +522,15 @@ fn wires_every_event_to_flow_hook_claude_code() {
         assert_eq!(handler["args"], json!(["hook", "claude-code"]), "{event}");
     }
     assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-    assert_eq!(settings["hooks"]["Stop"][0].get("matcher"), None);
+    assert_eq!(EVENTS.len(), 10);
+    for event in ["Stop", "StopFailure", "Interrupt"] {
+        assert_eq!(settings["hooks"][event][0].get("matcher"), None, "{event}");
+    }
     let timeout = |event: &str| settings["hooks"][event][0]["hooks"][0]["timeout"].clone();
     assert_eq!(timeout("PreToolUse"), TOOL_HOOK_TIMEOUT_SECS);
     assert_eq!(timeout("PostToolUse"), HOOK_TIMEOUT_SECS);
+    assert_eq!(timeout("StopFailure"), HOOK_TIMEOUT_SECS);
+    assert_eq!(timeout("Interrupt"), HOOK_TIMEOUT_SECS);
 }
 
 #[test]
@@ -566,7 +571,11 @@ fn every_session_waits_for_news_at_its_start_and_each_turn_end() {
     let worker: Value = serde_json::from_str(&settings(Path::new("/bin/saaio"))).unwrap();
     let master: Value = serde_json::from_str(&master_settings(Path::new("/bin/saaio"))).unwrap();
 
-    for event in ["SessionStart", "Stop"] {
+    assert_eq!(
+        WAIT_EVENTS,
+        ["SessionStart", "Stop", "StopFailure", "Interrupt"]
+    );
+    for event in WAIT_EVENTS {
         let hooks = worker["hooks"][event][0]["hooks"].as_array().unwrap();
         assert_eq!(hooks.last().unwrap(), &waiter(json!(["wait"])), "{event}");
         let hooks = master["hooks"][event][0]["hooks"].as_array().unwrap();
