@@ -133,7 +133,8 @@ Claude Code hooks (2.1.300, recorded):
 - OSC 7501 reports stay `state=working` from a turn's end while any background task runs (each
   task with its own `id=...:title=...` report and a `state=clear` at its end) and go to
   `state=done`, never `idle`, once all ended (2.1.339), so a busy session beside running subagents
-  never looks like an Esc to `server/program_status.rs`.
+  never looked like an Esc to the status report rule `server/program_status.rs` had until
+  2026-12-09.
 - Codex's `Stop` names no running agents (fixture `codex/stop.json`); `spawn_agent` returns at once
   and `wait_agent` waits. Whether a Codex turn can end beside running agents and resume on its own
   is not verified, so a Codex worker's turn always ends at its `Stop`.
@@ -292,7 +293,8 @@ Codex facts" list every source line). Decisions:
   report before that (Codex 0.172; Claude Code 2.1.332 for its folder-trust question, `msg="trust
   this folder"`) makes it waiting at once with what the dialog needs and its message
   (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it. An `error` report right after working or blocked, while busy says
-  a turn runs (any harness; Codex runs no hook on a failed turn), blocks the flow with
+  a turn runs (only a harness that runs no hook on a failed turn, `Adapter::hooks_failed_turn`:
+  Codex), blocks the flow with
   `turn failed: <error.message of the rollout's newest task_complete>`, else `see its pane`, and
   sets busy idle.
 - Codex picks its own session id: a `session` event (`FlowView.session`, `PROTOCOL_VERSION` 4)
@@ -339,8 +341,8 @@ See `.claude/plans/plan-flow-master-indicator.md`. Decisions:
   no phase, so phase_colors does not tint it), lit a moment on a change; the rail's 0 the same.
   Rejected: folding the master as a pseudo-flow (it would show in the Board, `--json` and status)
   and keeping "seen" in the server.
-- Claude Code runs no hook on an Esc interrupt; its OSC 7501 status report (idle right after
-  working while `master.busy` says turn) sets `master.turn` idle, as Codex's Interrupt hook does.
+- An Esc in the master runs Claude Code's Interrupt hook (2.1.335), which sets `master.turn` idle,
+  as Codex's Interrupt hook does; a StopFailure sets it blocked.
 
 ## Typing into a worker (built 2026-10-17)
 
@@ -374,10 +376,11 @@ the pane (payloads in `src/adapter/fixtures/*/pre_compact.json`, `post_compact.j
 - Both run `/compact` from a bracketed paste and `\r`.
 - PreCompact begins a turn and PostCompact leaves the session idle (`Turn::Idle`, as an Esc in
   Codex). Codex runs no Stop after a compaction, so its hook hands no news over there.
-- Claude Code runs no hook on an Esc. The server reads its OSC 7501 status report instead
-  (`server/program_status.rs`): idle right after working or blocked, while the busy file says
-  turn, appends `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks
-  the session idle, so typed lines follow. Codex's saaio hook trust is passed on each launch and resume.
+- An Esc runs Claude Code's `Interrupt` hook (2.1.335+), which appends
+  `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks the session
+  idle, so typed lines follow. Until 2026-12-09 the server read it from the OSC 7501 status report
+  instead (idle right after working while busy said turn), which missed an Esc beside running
+  background agents: the report stays working while they run. Codex's saaio hook trust is passed on each launch and resume.
 - A worker pane that reaches no first turn in 30 seconds is shown as waiting with its screen; the
   user can answer its dialog in the pane. After the first prompt, its hooks return the flow to
   working.
@@ -395,7 +398,8 @@ ancestors and sleeps 170 s (past the 150 s saaio used before):
 - Claude Code waits quietly: the Bash call stays pending and runs once the hook exits.
 - An Esc in Claude Code while the hook waits interrupts the call and kills the hook, and no hook
   says so, so nothing follows the flow's `turn-waiting`. The next prompt's `prompted` event clears
-  it, or the interrupted Idle the server appends from the pane's status report (2026-11-25).
+  it, or the interrupted Idle of the Interrupt hook (2.1.335; the pane's status report until
+  2026-12-09).
 - Codex does not look patient. Its shell calls are code-mode `exec` scripts, which yield after
   about 30 s with "Script running with cell ID n" and no output. The model then polled with
   `wait`, issued the same command twice more (each a new hook waiting beside the first) and, after
