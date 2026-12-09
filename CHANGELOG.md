@@ -26,6 +26,8 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
+  `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
   session running on a busy machine while the focused pane printed, though the UI said it
   stopped.
