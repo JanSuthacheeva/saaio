@@ -384,7 +384,8 @@ the pane (payloads in `src/adapter/fixtures/*/pre_compact.json`, `post_compact.j
   `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks the session
   idle, so typed lines follow. Until 2026-12-09 the server read it from the OSC 7501 status report
   instead (idle right after working while busy said turn), which missed an Esc beside running
-  background agents: the report stays working while they run. Codex's saaio hook trust is passed on each launch and resume.
+  background agents: the report stays working while they run. Codex's saaio hook trust is passed
+  on each launch and resume.
 - A worker pane that reaches no first turn in 30 seconds is shown as waiting with its screen; the
   user can answer its dialog in the pane. After the first prompt, its hooks return the flow to
   working.

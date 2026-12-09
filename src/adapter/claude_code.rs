@@ -270,8 +270,8 @@ fn questions(input: &Value) -> Vec<Question> {
 /// A prompt or a compaction begins a turn, a Stop ends it unless background subagents still run
 /// and it asks nothing (Claude Code resumes it with a hand-back prompt when one finishes; a shell or
 /// monitor may never finish, a question waits for the person), and so does a StopFailure, even
-/// beside them; the compaction's end leaves it at its prompt with no Stop, as does an interrupt (an Esc, whoever and however); a subagent's
-/// (agent_id set) are not the session's.
+/// beside them; the compaction's end leaves it at its prompt with no Stop, as does an interrupt
+/// (an Esc, whoever and however); a subagent's (agent_id set) are not the session's.
 pub fn turn(payload: &Value) -> Option<Turn> {
     if payload.get("agent_id").is_some() {
         return None;
