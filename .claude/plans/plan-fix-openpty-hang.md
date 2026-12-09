@@ -160,3 +160,32 @@ opens, so no caller can be held by it:
   start `saaio server` under the stress program's load, open the UI in a PTY and start a flow:
   the master and the flow open, `saaio status` answers; then `SAAIO_HOME=<store> saaio --stop`.
   Run the `server::host` tests 20 times under the stress load: all pass, none past 30 s
+
+## Review
+
+Reviewed in isolation against this plan and CLAUDE.md (2026-12-09).
+
+- **Fixed**
+  - The open limit was written with `Duration`'s Debug (`{limit:?}`) instead of
+    `text::short_duration`, which CLAUDE.md names for every duration in messages and
+    server.log (as `workspace/process.rs` does). Same text today ("10s"); 323495f. The test's
+    limit is now 1 s so its reason reads through the same function.
+- **Open**
+  - None blocking. Known and accepted: each stuck open leaves one thread spinning at 100% CPU
+    until the server exits, and the server thread still waits up to 10 s per stuck open (20 s
+    when a failed resume's fresh start hits it too). Reconcile does not reopen a known flow, so
+    it is not repeated per refold.
+  - The leftover `accept` and `signals` threads in the test binary are a separate flow
+    (Decisions).
+- **Where to look**
+  1. `src/server/host.rs` `open_in_time` and `tried_again`: the thread left behind, a late
+     pair dropped, retry of any error up to three times.
+  2. `src/server/panes.rs` `block`, called from `open_worker`, `open_fresh`, `open_resumed`:
+     a flow now shows `blocked` where its retry used to fail only into server.log.
+  3. `src/server/tests.rs` `a_worker_whose_fresh_start_cannot_open_after_a_failed_resume_blocks`.
+  Routine, skim: the `in_time` wrapping of the host tests (indentation only), CHANGELOG,
+  CLAUDE.md's plan list.
+- **Checks**: full `cargo test --all-features`, clippy and fmt passed at 3be0cde; after 323495f
+  the `server::host` tests, clippy (`--all-targets --all-features -D warnings`) and
+  `cargo fmt --check` pass. `/security-review` ran on origin/main...HEAD: no findings. The fix
+  commit was re-read by the reviewer itself, not by an independent agent.
