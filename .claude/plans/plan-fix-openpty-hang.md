@@ -99,10 +99,12 @@ opens, so no caller can be held by it:
 - `src/server/panes.rs`: the failed open's reason reaches the flow as a blocked reason on every
   path that opens a worker. Today only `Panes::open_worker`'s first open appends
   `Blocked { reason: "could not start the agent: <error>" }` (`src/server/panes.rs:251`);
-  `reopen_worker` and `open_resumed` only write server.log, so a worker whose resume hits the
-  stuck open would sit with a Failed pane and no word on the board. A method
+  `open_fresh` and `open_resumed` (the retries after a resume or a fresh start failed at once)
+  only write server.log, so a worker whose retry hits the stuck open would sit with a Failed pane
+  and no word on the board. (`reopen_worker`, the UI's Reopen, already goes through
+  `open_worker`.) A method
   `fn block(&mut self, id: FlowId, error: &anyhow::Error)` appends that Blocked event (an append
-  that fails goes to server.log); `open_worker`, `reopen_worker` and `open_resumed` call it.
+  that fails goes to server.log); `open_worker`, `open_fresh` and `open_resumed` call it.
   The master has no flow: its failure stays in server.log and its Failed pane, as today.
 - Tests in `src/server/host.rs`: a helper `fn in_time<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static) -> T`
   runs a test body on a thread and panics "the test did not finish within 30 s" past
@@ -145,10 +147,10 @@ opens, so no caller can be held by it:
   the reason
 - [x] Add `an_open_that_fails_once_is_tried_again` (an opener failing on its first call, the
   system's after) and the retry in `system_pty`
-- [ ] Add a server test in `src/server/tests/` where a worker's pane fails to open again
-  (`reopen_worker`, its agent's program gone) and its log gets
-  `Blocked { "could not start the agent: …" }` (fails today: no Blocked after the first one),
-  then `Panes::block` on every worker open path
+- [x] Add `a_worker_whose_fresh_start_cannot_open_after_a_failed_resume_blocks` in
+  `src/server/tests.rs` (a hosted flow whose resume exits at once and whose fresh command's
+  program is missing, so `open_fresh` fails to open; fails today with "the worker's fresh start
+  never blocked"), then `Panes::block` on every worker open path
 - [ ] Add `in_time` and run every pane-opening test in `src/server/host.rs` in it, starting with
   `sends_only_changed_rows_after_the_first_frame`
 - [ ] CHANGELOG `## [Unreleased]` Fixed: a pane whose pseudo-terminal macOS never opens fails
