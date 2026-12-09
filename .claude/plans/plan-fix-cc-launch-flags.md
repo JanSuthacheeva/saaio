@@ -158,7 +158,7 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
   resumed worker and resumed master argv test (fail today: no `--system-prompt-snapshot` in the
   argv), then add `resume_args`, `Adapter::resume_wiring`, the `version` parameters and
   `Server::agent_version` with its cache and `system::semver`
-- [ ] Docs: `docs/agents.md`, `docs/HANDOVER.md` (the cap, the snapshot, the unknown-flag exit),
+- [x] Docs: `docs/agents.md`, `docs/HANDOVER.md` (the cap, the snapshot, the unknown-flag exit),
   CHANGELOG Fixed lines
 - [ ] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, `XDG_STATE_HOME` inside), start a
   Claude Code flow, let it take a turn, `saaio --stop`, open the UI again so it resumes; `ps -E`

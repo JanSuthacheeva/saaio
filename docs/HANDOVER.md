@@ -142,6 +142,21 @@ Claude Code hooks (2.1.300, recorded):
   it woke an idle session at its prompt and is armed again at each turn end; on `SessionStart`
   it woke a fresh session that had no prompt yet. Its `timeout` (seconds) also bounds a
   background hook. `flow wait` is built on this.
+- Since 2.1.333 asyncRewake wakes stop after 8 in a row; only a tool call resets the count. Then
+  Claude Code shows "background hooks hit their wake limit" and holds the hook's output for the
+  next prompt. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` sets the limit (probed on 2.1.340: 8 wakes, then
+  the notice; 28 wakes and no notice with a large cap). Workers and the master run with 100
+  (`claude_code::WAKE_CAP`): finite, since `saaio wait` also exits 2 on a usage error, which would
+  wake a session forever after a downgrade.
+- The system prompt, `--append-system-prompt` included, is recorded on a conversation's first
+  request and reused on `--resume` until a compaction (probed on 2.1.340: a resume with a new
+  codeword in `--append-system-prompt` answered the old one). `--system-prompt-snapshot off`
+  (since 2.1.257) uses the launch's own prompt; prompt caching still works with it. There is no
+  setting or environment variable for it. Before 2.1.265 any system prompt flag turned recording
+  off by itself. A resumed worker or master gets the flag when the server knows its Claude Code
+  is 2.1.257 or later.
+- An unknown flag ends Claude Code at once (`error: unknown option '--x'`, exit 1), so a flag newer
+  than the installed version must be gated on `claude --version`.
 - `claude/channel` MCP servers can push messages into a session, but 2.1.300 offers one only
   from an approved allowlist or with a development flag, and Team/Enterprise accounts have them
   off by default: not a base for flow.
