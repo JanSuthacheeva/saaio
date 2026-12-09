@@ -105,14 +105,24 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
 - `src/launch/pane.rs`: `worker_spec(flow, agent, env, trusted, conversation, version:
   Option<&Version>)`; when `resumes` and the flow is not plain, `resume_wiring(version)` follows
   `wiring` in the spliced arguments.
-- `src/server/master.rs`: `MasterRecord::spec(.., conversation, version: Option<&Version>)` and
-  `Adapter::wire_master(argv, flow_exe, instructions, fresh, version: Option<&Version>)`, adding
-  `resume_wiring(version)` when not `fresh`.
-- `src/server/panes.rs`: `fn agent_version(&mut self, agent: &Agent) -> Option<Version>`, asked
-  only when the pane resumes and its adapter is Claude Code: `system::version(argv[0], now + 1 s)`
-  read as semver from its first word, cached per program for the server's life in
-  `Server::versions: HashMap<String, Option<Version>>`. A probe that fails or does not parse is
-  `None`, logged once to server.log, and the resume goes on without the flag.
+- `src/server/master.rs`: `MasterRecord::spec(start, agent, env, instructions, harness:
+  Harness<'_>)`, `pub struct Harness<'a> { session, conversation, version: Option<&'a Version> }`
+  (the session, conversation and version in one, since eight arguments fail
+  `clippy::too_many_arguments`), and `Adapter::wire_master(argv, flow_exe, instructions, fresh,
+  version: Option<&Version>)`, adding `resume_wiring(version)` when not `fresh`.
+- `src/server/reconcile.rs`: `reconcile(flows, open, known, config, env, facts: &Facts)`,
+  `pub struct Facts<'a> { trusted, conversation, version: &'a dyn Fn(&Agent) -> Option<Version> }`
+  (the server's three closures in one, for the same lint); `version` is asked only for a flow
+  with a window, one that may resume.
+- `src/server/panes.rs`: `fn agent_version(&self, agent: &Agent) -> Option<Version>`, asked only
+  when the pane may resume and its adapter is Claude Code. `Server::versions:
+  RefCell<HashMap<String, Option<Version>>>` (a `RefCell`, since reconcile's closures borrow the
+  server shared) starts from the server's start probe (`System`, which already asks `claude
+  --version`); a program not in it is probed (`system::version(program, now + 1 s)`) only when its
+  file is named `claude`, and kept for the server's life. A wrapper of another name is never run
+  with `--version` (the test suite's stand-in scripts showed what running any agent program does:
+  files written in the server's folder) and resumes without the flag, as today. A probe that fails
+  or does not parse is `None`, logged once to server.log, and the resume goes on without the flag.
 - `src/system.rs`: `pub(crate) fn semver(probe: &Probe) -> Option<Version>`.
 
 ## Also affected
@@ -144,7 +154,7 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
   `src/launch/pane.rs` and `src/server/master.rs` (fail today: no `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`
   in the spec's env), then add `WAKE_CAP`, `Adapter::waiter_env` and wire it into `worker_spec` and
   `MasterRecord::spec`
-- [ ] Add `resume_args` tests (2.1.257 and later: the flag; 2.1.256 and `None`: nothing) and a
+- [x] Add `resume_args` tests (2.1.257 and later: the flag; 2.1.256 and `None`: nothing) and a
   resumed worker and resumed master argv test (fail today: no `--system-prompt-snapshot` in the
   argv), then add `resume_args`, `Adapter::resume_wiring`, the `version` parameters and
   `Server::agent_version` with its cache and `system::semver`

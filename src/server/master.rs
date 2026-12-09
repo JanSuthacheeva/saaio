@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::Adapter;
@@ -60,6 +61,15 @@ pub struct MasterRecord {
     pub cwd: PathBuf,
 }
 
+/// What the master's harness says about its last session: the session it picked, whether it kept
+/// that conversation to resume, and the harness's version, which decides the flags a resume gets.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Harness<'a> {
+    pub session: Option<SessionId>,
+    pub conversation: bool,
+    pub version: Option<&'a Version>,
+}
+
 impl MasterRecord {
     /// The record in master.json to resume, or a new one (fresh session id, cwd) written there.
     pub fn load_or_create(file: &Path, cwd: &Path) -> Result<(MasterRecord, Start)> {
@@ -101,9 +111,13 @@ impl MasterRecord {
         agent: &Agent,
         env: &LaunchEnv,
         instructions: &Instructions,
-        session: Option<SessionId>,
-        conversation: bool,
+        harness: Harness<'_>,
     ) -> Option<PaneSpec> {
+        let Harness {
+            session,
+            conversation,
+            version,
+        } = harness;
         let wants = start == Start::Resume && (session.is_some() || !pane::names_session(agent));
         let unresumed = wants && !conversation && agent.resume.is_some();
         let start = if wants && conversation {
@@ -127,7 +141,7 @@ impl MasterRecord {
             .collect();
         if let Some(adapter) = agent.adapter {
             let fresh = start == Start::Fresh;
-            argv = adapter.wire_master(argv, &env.flow_exe, &instructions.text, fresh);
+            argv = adapter.wire_master(argv, &env.flow_exe, &instructions.text, fresh, version);
         }
         Some(PaneSpec {
             key: PaneKey::Master,
@@ -214,11 +228,9 @@ mod tests {
         let env = LaunchEnv::default();
         let md = instructions();
 
-        let fresh = record()
-            .spec(Start::Fresh, &bare, &env, &md, None, true)
-            .unwrap();
+        let fresh = record().spec(Start::Fresh, &bare, &env, &md, KEPT).unwrap();
         let resumed = record()
-            .spec(Start::Resume, &bare, &env, &md, None, true)
+            .spec(Start::Resume, &bare, &env, &md, KEPT)
             .unwrap();
 
         assert_eq!(fresh.key, PaneKey::Master);
@@ -238,7 +250,7 @@ mod tests {
                 .contains(&("SAAIO_MASTER".to_string(), "1".to_string()))
         );
         let untalked = record()
-            .spec(Start::Resume, &bare, &env, &md, None, false)
+            .spec(Start::Resume, &bare, &env, &md, Harness::default())
             .unwrap();
         assert_eq!(untalked.argv, fresh.argv, "no conversation was kept");
         assert!(resumed.resumes && !untalked.resumes && !fresh.resumes);
@@ -248,7 +260,7 @@ mod tests {
             ..bare.clone()
         };
         assert_eq!(
-            record().spec(Start::Resume, &unresumable, &env, &md, None, true),
+            record().spec(Start::Resume, &unresumable, &env, &md, KEPT),
             None
         );
         let pointed = Agent {
@@ -259,7 +271,7 @@ mod tests {
         };
         assert_eq!(
             record()
-                .spec(Start::Fresh, &pointed, &env, &md, None, true)
+                .spec(Start::Fresh, &pointed, &env, &md, KEPT)
                 .unwrap()
                 .argv[2],
             "/cfg/master.md",
@@ -278,7 +290,7 @@ mod tests {
         let md = instructions();
 
         for start in [Start::Fresh, Start::Resume] {
-            let spec = record().spec(start, master, &env, &md, None, true).unwrap();
+            let spec = record().spec(start, master, &env, &md, KEPT).unwrap();
             assert_eq!(spec.argv[0], "claude");
             assert_eq!(spec.argv[1], "--settings");
             assert!(
@@ -309,6 +321,64 @@ mod tests {
         }
     }
 
+    #[test]
+    fn has_a_resumed_claude_master_read_this_launchs_instructions() {
+        let agents = builtin_agents();
+        let master = &agents[crate::config::MASTER_AGENT];
+        let env = LaunchEnv::default();
+        let md = instructions();
+        let current = semver::Version::new(2, 1, 340);
+        let off = ["--system-prompt-snapshot", "off"].map(String::from);
+        let snapshot = |spec: &PaneSpec| spec.argv.windows(2).any(|pair| pair == off);
+
+        let resumed = record()
+            .spec(
+                Start::Resume,
+                master,
+                &env,
+                &md,
+                Harness {
+                    version: Some(&current),
+                    ..KEPT
+                },
+            )
+            .unwrap();
+        let fresh = record()
+            .spec(
+                Start::Fresh,
+                master,
+                &env,
+                &md,
+                Harness {
+                    version: Some(&current),
+                    ..KEPT
+                },
+            )
+            .unwrap();
+        let untalked = record()
+            .spec(
+                Start::Resume,
+                master,
+                &env,
+                &md,
+                Harness {
+                    conversation: false,
+                    version: Some(&current),
+                    ..KEPT
+                },
+            )
+            .unwrap();
+
+        assert!(snapshot(&resumed), "{:?}", resumed.argv);
+        assert!(!snapshot(&fresh) && !snapshot(&untalked), "a fresh start");
+    }
+
+    const KEPT: Harness = Harness {
+        session: None,
+        conversation: true,
+        version: None,
+    };
+
     const OWN: &str = "5e55a000-0000-4000-8000-000000000000";
     const SESSION: &str = "01a14000-0000-7000-8000-000000000001";
 
@@ -325,21 +395,21 @@ mod tests {
         let mut wired = crate::adapter::codex::hooks(exe);
         wired.extend(Adapter::Codex.instruct("# You are the master"));
 
-        let fresh = record()
-            .spec(Start::Fresh, codex, &env, &md, None, true)
-            .unwrap();
+        let fresh = record().spec(Start::Fresh, codex, &env, &md, KEPT).unwrap();
         let resumed = record()
             .spec(
                 Start::Resume,
                 codex,
                 &env,
                 &md,
-                Some(SessionId::parse(SESSION).unwrap()),
-                true,
+                Harness {
+                    session: Some(SessionId::parse(SESSION).unwrap()),
+                    ..KEPT
+                },
             )
             .unwrap();
         let never_ran = record()
-            .spec(Start::Resume, codex, &env, &md, None, true)
+            .spec(Start::Resume, codex, &env, &md, KEPT)
             .unwrap();
 
         let opening = crate::adapter::MASTER_OPENING;

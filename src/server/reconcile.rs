@@ -2,8 +2,10 @@
 
 use std::collections::HashSet;
 
+use semver::Version;
+
 use crate::adapter::Adapter;
-use crate::config::Config;
+use crate::config::{Agent, Config};
 use crate::id::{FlowId, SessionId};
 use crate::launch::pane::{self, LaunchEnv, PaneSpec};
 use crate::proto::PaneKey;
@@ -22,18 +24,24 @@ pub fn unopenable(name: &str) -> String {
     format!("agent {name} cannot resume a session")
 }
 
+/// What the server tells reconcile about a flow's agent: whether the person trusts a workspace's
+/// repository, whether an agent's harness kept a session's conversation to resume, and an agent's
+/// version, asked only for a flow that may resume.
+pub struct Facts<'a> {
+    pub trusted: &'a dyn Fn(&Workspace) -> bool,
+    pub conversation: &'a dyn Fn(Option<Adapter>, SessionId) -> bool,
+    pub version: &'a dyn Fn(&Agent) -> Option<Version>,
+}
+
 /// Opens every unfinished flow with a workspace not in known; closes worker panes whose flow is gone;
 /// failed: flows it cannot build a spec for (unknown agent, no resume template), with the reason.
-/// `trusted` says whether the person trusts a workspace's repository, `conversation` whether an
-/// agent's harness kept a session's conversation to resume.
 pub fn reconcile(
     flows: &[FlowView],
     open: &[PaneKey],
     known: &HashSet<FlowId>,
     config: &Config,
     env: &LaunchEnv,
-    trusted: &dyn Fn(&Workspace) -> bool,
-    conversation: &dyn Fn(Option<Adapter>, SessionId) -> bool,
+    facts: &Facts,
 ) -> Wanted {
     let mut wanted = Wanted::default();
     for flow in flows {
@@ -50,8 +58,16 @@ pub fn reconcile(
                 .push((key, format!("no agent named {}", space.agent)));
             continue;
         };
-        let kept = conversation(agent.adapter, pane::resume_session(flow));
-        match pane::worker_spec(flow, agent, env, trusted(space), kept) {
+        let kept = (facts.conversation)(agent.adapter, pane::resume_session(flow));
+        let version = space.window.as_ref().and_then(|_| (facts.version)(agent));
+        match pane::worker_spec(
+            flow,
+            agent,
+            env,
+            (facts.trusted)(space),
+            kept,
+            version.as_ref(),
+        ) {
             Some(spec) => wanted.open.push(spec),
             None => wanted.failed.push((key, unopenable(name))),
         }
@@ -74,6 +90,12 @@ mod tests {
     use crate::fixtures;
     use crate::launch::pane::HOSTED;
     use crate::view::Workspace;
+
+    const FACTS: Facts = Facts {
+        trusted: &|_| true,
+        conversation: &|_, _| true,
+        version: &|_| None,
+    };
 
     fn config() -> Config {
         let mut agents = builtin_agents();
@@ -130,8 +152,7 @@ mod tests {
             &HashSet::new(),
             &config(),
             &LaunchEnv::default(),
-            &|_| true,
-            &|_, _| true,
+            &FACTS,
         );
 
         assert_eq!(keys(&wanted), vec![worker("new"), worker("hosted")]);
@@ -151,8 +172,7 @@ mod tests {
             &HashSet::new(),
             &config(),
             &LaunchEnv::default(),
-            &|_| true,
-            &|_, _| true,
+            &FACTS,
         );
         assert_eq!(keys(&wanted), vec![worker("pr")]);
     }
@@ -171,8 +191,7 @@ mod tests {
             &known,
             &config(),
             &LaunchEnv::default(),
-            &|_| true,
-            &|_, _| true,
+            &FACTS,
         );
 
         assert_eq!(wanted, Wanted::default());
@@ -188,8 +207,7 @@ mod tests {
             &HashSet::from([fixtures::flow_id("kept"), fixtures::flow_id("removed")]),
             &config(),
             &LaunchEnv::default(),
-            &|_| true,
-            &|_, _| true,
+            &FACTS,
         );
 
         assert_eq!(wanted.close, vec![worker("removed")]);
@@ -210,8 +228,7 @@ mod tests {
             &HashSet::new(),
             &config(),
             &LaunchEnv::default(),
-            &|_| true,
-            &|_, _| true,
+            &FACTS,
         );
 
         assert_eq!(keys(&wanted), vec![worker("fresh-aider")]);
