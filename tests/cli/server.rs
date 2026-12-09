@@ -74,7 +74,7 @@ fn stop_ends_a_running_server_and_says_when_none_runs() {
 }
 
 #[test]
-fn the_server_writes_to_the_new_log_once_another_process_moved_it_aside() {
+fn the_server_writes_to_the_emptied_log_once_another_process_copied_it_aside() {
     let home = TempDir::new().unwrap();
     let config = cat_agents(home.path());
     let socket = home.path().join("server.sock");
@@ -106,7 +106,7 @@ fn the_server_writes_to_the_new_log_once_another_process_moved_it_aside() {
     assert!(home.path().join("server.log.1").exists());
     assert!(fs::read_to_string(&log).unwrap().contains("is no flow id"));
 
-    wait_until("the server never wrote to the new server.log", || {
+    wait_until("the server never wrote to the emptied server.log", || {
         let mut unreadable = UnixStream::connect(&socket).unwrap();
         let _ = unreadable.write_all(&[3, 0, 0, 0, 0xff, 0xff, 0xff]);
         let _ = std::io::Read::read(&mut unreadable, &mut [0; 64]);
