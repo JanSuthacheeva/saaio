@@ -151,7 +151,7 @@ opens, so no caller can be held by it:
   `src/server/tests.rs` (a hosted flow whose resume exits at once and whose fresh command's
   program is missing, so `open_fresh` fails to open; fails today with "the worker's fresh start
   never blocked"), then `Panes::block` on every worker open path
-- [ ] Add `in_time` and run every pane-opening test in `src/server/host.rs` in it, starting with
+- [x] Add `in_time` and run every pane-opening test in `src/server/host.rs` in it, starting with
   `sends_only_changed_rows_after_the_first_frame`
 - [ ] CHANGELOG `## [Unreleased]` Fixed: a pane whose pseudo-terminal macOS never opens fails
   with its reason after 10 s instead of freezing every session; add this plan to CLAUDE.md's

@@ -488,6 +488,29 @@ mod tests {
     use crate::fixtures;
     use crate::program_status::Status;
 
+    /// How long a test that opens a pane may take.
+    const TEST_LIMIT: Duration = Duration::from_secs(30);
+
+    /// Runs a test's `body` on a thread named after the test, failing the test past TEST_LIMIT, so
+    /// a pane that never opens or never ends fails the test instead of hanging the run.
+    fn in_time<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static) -> T {
+        let name = thread::current().name().unwrap_or("host test").to_string();
+        let (done, answer) = mpsc::channel();
+        let handle = threads::spawn(name, move || {
+            let _ = done.send(body());
+        })
+        .unwrap();
+        match answer.recv_timeout(TEST_LIMIT) {
+            Ok(value) => value,
+            Err(RecvTimeoutError::Timeout) => panic!("the test did not finish within 30 s"),
+            Err(RecvTimeoutError::Disconnected) => std::panic::resume_unwind(
+                handle
+                    .join()
+                    .expect_err("a body that sent nothing panicked"),
+            ),
+        }
+    }
+
     fn host() -> (Host, Receiver<HostEvent>) {
         let (events, rx) = mpsc::channel();
         (Host::new(Size { cols: 40, rows: 5 }, events), rx)
@@ -546,151 +569,161 @@ mod tests {
 
     #[test]
     fn names_the_pid_of_the_process_it_started() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Flow(fixtures::flow_id("a"));
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("a"));
 
-        let pid = host.open(&spec(key, "echo $$")).unwrap();
+            let pid = host.open(&spec(key, "echo $$")).unwrap();
 
-        assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(0)));
-        assert_eq!(screen(&mut host, &key).trim(), pid.to_string());
+            assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(0)));
+            assert_eq!(screen(&mut host, &key).trim(), pid.to_string());
+        });
     }
 
     #[test]
     fn shows_the_output_and_exit_code_of_a_process_in_its_environment() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Flow(fixtures::flow_id("a"));
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("a"));
 
-        host.open(&spec(key, "printf \"$GREETING\"; exit 3"))
-            .unwrap();
+            host.open(&spec(key, "printf \"$GREETING\"; exit 3"))
+                .unwrap();
 
-        assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(3)));
-        assert!(screen(&mut host, &key).starts_with("hi there"));
-        assert_eq!(host.panes()[0].status, PaneStatus::Exited { code: Some(3) });
-        host.write(&key, b"ignored").unwrap();
+            assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(3)));
+            assert!(screen(&mut host, &key).starts_with("hi there"));
+            assert_eq!(host.panes()[0].status, PaneStatus::Exited { code: Some(3) });
+            host.write(&key, b"ignored").unwrap();
+        });
     }
 
     #[test]
     fn output_tail_reads_an_exited_pane() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Flow(fixtures::flow_id("tail"));
-        host.open(&spec(key, "printf 'one\\ntwo\\n'; exit 23"))
-            .unwrap();
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("tail"));
+            host.open(&spec(key, "printf 'one\\ntwo\\n'; exit 23"))
+                .unwrap();
 
-        assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(23)));
-        assert_eq!(host.output_tail(&key, 2, 20).as_deref(), Some("one\ntwo"));
-        assert_eq!(host.output_tail(&PaneKey::Master, 2, 20), None);
+            assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(23)));
+            assert_eq!(host.output_tail(&key, 2, 20).as_deref(), Some("one\ntwo"));
+            assert_eq!(host.output_tail(&PaneKey::Master, 2, 20), None);
+        });
     }
 
     #[test]
     fn passes_input_through_and_follows_a_resize() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Master;
-        host.open(&spec(key, "read line; stty size; echo \"got $line\""))
-            .unwrap();
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Master;
+            host.open(&spec(key, "read line; stty size; echo \"got $line\""))
+                .unwrap();
 
-        host.resize(Size { cols: 70, rows: 8 });
-        host.write(&key, b"abc\r").unwrap();
+            host.resize(Size { cols: 70, rows: 8 });
+            host.write(&key, b"abc\r").unwrap();
 
-        assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(0)));
-        let screen = screen(&mut host, &key);
-        assert!(screen.contains("8 70"), "{screen}");
-        assert!(screen.contains("got abc"), "{screen}");
-        assert_eq!(host.frame(&key, true, None).unwrap().rows.len(), 8);
+            assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(0)));
+            let screen = screen(&mut host, &key);
+            assert!(screen.contains("8 70"), "{screen}");
+            assert!(screen.contains("got abc"), "{screen}");
+            assert_eq!(host.frame(&key, true, None).unwrap().rows.len(), 8);
+        });
     }
 
     #[test]
     fn close_ends_a_process_that_ignores_hangup() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Flow(fixtures::flow_id("stubborn"));
-        host.open(&spec(key, "trap '' HUP; echo ready; sleep 30"))
-            .unwrap();
-        let started = Instant::now();
-        while !screen(&mut host, &key).contains("ready") {
-            if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_secs(5)) {
-                host.feed(&key, &bytes);
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("stubborn"));
+            host.open(&spec(key, "trap '' HUP; echo ready; sleep 30"))
+                .unwrap();
+            let started = Instant::now();
+            while !screen(&mut host, &key).contains("ready") {
+                if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_secs(5)) {
+                    host.feed(&key, &bytes);
+                }
+                assert!(started.elapsed() < Duration::from_secs(5));
             }
-            assert!(started.elapsed() < Duration::from_secs(5));
-        }
 
-        host.close(&key);
+            host.close(&key);
 
-        assert!(pump(&mut host, &rx, Duration::from_secs(6)).is_some());
-        assert_eq!(host.panes(), [] as [PaneInfo; 0]);
+            assert!(pump(&mut host, &rx, Duration::from_secs(6)).is_some());
+            assert_eq!(host.panes(), [] as [PaneInfo; 0]);
+        });
     }
 
     #[test]
     fn keeps_a_pane_that_could_not_start_with_its_reason() {
-        let (mut host, _rx) = host();
-        let key = PaneKey::Flow(fixtures::flow_id("broken"));
+        in_time(|| {
+            let (mut host, _rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("broken"));
 
-        let error = host
-            .open(&PaneSpec {
-                key,
-                argv: vec!["/no/such/program".into()],
-                cwd: std::env::temp_dir(),
-                env: vec![],
-                adapter: None,
-                resumes: false,
-                unresumed: false,
-            })
-            .unwrap_err();
+            let error = host
+                .open(&PaneSpec {
+                    key,
+                    argv: vec!["/no/such/program".into()],
+                    cwd: std::env::temp_dir(),
+                    env: vec![],
+                    adapter: None,
+                    resumes: false,
+                    unresumed: false,
+                })
+                .unwrap_err();
 
-        assert!(
-            format!("{error:#}").contains("/no/such/program"),
-            "{error:#}"
-        );
-        assert!(matches!(host.panes()[0].status, PaneStatus::Failed { .. }));
-        assert!(screen(&mut host, &key).contains("/no/such/program"));
-        host.fail(PaneKey::Master, "no agent named x".into());
-        assert!(screen(&mut host, &PaneKey::Master).contains("no agent named x"));
+            assert!(
+                format!("{error:#}").contains("/no/such/program"),
+                "{error:#}"
+            );
+            assert!(matches!(host.panes()[0].status, PaneStatus::Failed { .. }));
+            assert!(screen(&mut host, &key).contains("/no/such/program"));
+            host.fail(PaneKey::Master, "no agent named x".into());
+            assert!(screen(&mut host, &PaneKey::Master).contains("no agent named x"));
+        });
     }
 
     #[test]
     fn a_pseudo_terminal_that_never_opens_fails_its_pane_in_time() {
-        let (events, _rx) = mpsc::channel();
-        let never: OpenPty = Arc::new(|_| -> Result<PtyPair> {
-            loop {
-                thread::park();
-            }
-        });
-        let limit = Duration::from_millis(200);
-        let mut host = Host::with_pty(Size { cols: 40, rows: 5 }, events, never, limit);
-        let (done, answer) = mpsc::channel();
-        threads::spawn("open test", move || {
+        in_time(|| {
+            let (events, _rx) = mpsc::channel();
+            let never: OpenPty = Arc::new(|_| -> Result<PtyPair> {
+                loop {
+                    thread::park();
+                }
+            });
+            let limit = Duration::from_millis(200);
+            let mut host = Host::with_pty(Size { cols: 40, rows: 5 }, events, never, limit);
+
             let opened = host.open(&spec(PaneKey::Master, "true"));
-            let status = host.status(&PaneKey::Master).cloned();
-            let _ = done.send((opened.map_err(|error| format!("{error:#}")), status));
-        })
-        .unwrap();
 
-        let (opened, status) = answer
-            .recv_timeout(Duration::from_secs(30))
-            .expect("open did not return within 30 s");
-
-        let reason = "could not open a pseudo-terminal: the system gave none within 200ms";
-        assert_eq!(opened, Err(reason.to_string()));
-        assert_eq!(
-            status,
-            Some(PaneStatus::Failed {
-                reason: reason.to_string()
-            })
-        );
+            let reason = "could not open a pseudo-terminal: the system gave none within 200ms";
+            assert_eq!(
+                opened.map_err(|error| format!("{error:#}")),
+                Err(reason.to_string())
+            );
+            assert_eq!(
+                host.status(&PaneKey::Master),
+                Some(&PaneStatus::Failed {
+                    reason: reason.to_string()
+                })
+            );
+        });
     }
 
     #[test]
     fn an_open_that_fails_once_is_tried_again() {
-        let calls = AtomicUsize::new(0);
-        let open = |size| {
-            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                bail!("failed to openpty: Unknown error: -6");
-            }
-            system_pty(size)
-        };
+        in_time(|| {
+            let calls = AtomicUsize::new(0);
+            let open = |size| {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    bail!("failed to openpty: Unknown error: -6");
+                }
+                system_pty(size)
+            };
 
-        let pair = tried_again(&open, pty_size(Size { cols: 40, rows: 5 }));
+            let pair = tried_again(&open, pty_size(Size { cols: 40, rows: 5 }));
 
-        assert!(pair.is_ok(), "{:?}", pair.err());
-        assert_eq!(calls.into_inner(), 2);
+            assert!(pair.is_ok(), "{:?}", pair.err());
+            assert_eq!(calls.into_inner(), 2);
+        });
     }
 
     #[test]
@@ -712,38 +745,44 @@ mod tests {
 
     #[test]
     fn sends_only_changed_rows_after_the_first_frame() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Master;
-        host.open(&spec(
-            key,
-            "printf 'one\\ntwo'; read x; printf '\\033[1;1Hxx'; read y",
-        ))
-        .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !screen(&mut host, &key).contains("two") && Instant::now() < deadline {
-            if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_millis(200)) {
-                host.feed(&key, &bytes);
-            }
-        }
-        host.frame(&key, true, None);
-
-        host.write(&key, b"\r").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut rows = Vec::new();
-        while Instant::now() < deadline {
-            if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_millis(200)) {
-                host.feed(&key, &bytes);
-                let frame = host.frame(&key, false, None).unwrap();
-                rows.extend(frame.rows.iter().map(|(row, _)| *row));
-                if screen_row(&frame, 0).starts_with("xx") {
-                    break;
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Master;
+            host.open(&spec(
+                key,
+                "printf 'one\\ntwo'; read x; printf '\\033[1;1Hxx'; read y",
+            ))
+            .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !screen(&mut host, &key).contains("two") && Instant::now() < deadline {
+                if let Ok(HostEvent::Output(key, bytes)) =
+                    rx.recv_timeout(Duration::from_millis(200))
+                {
+                    host.feed(&key, &bytes);
                 }
             }
-        }
+            host.frame(&key, true, None);
 
-        assert!(rows.contains(&0), "{rows:?}");
-        assert!(!rows.contains(&4), "{rows:?}");
-        host.close(&key);
+            host.write(&key, b"\r").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut rows = Vec::new();
+            while Instant::now() < deadline {
+                if let Ok(HostEvent::Output(key, bytes)) =
+                    rx.recv_timeout(Duration::from_millis(200))
+                {
+                    host.feed(&key, &bytes);
+                    let frame = host.frame(&key, false, None).unwrap();
+                    rows.extend(frame.rows.iter().map(|(row, _)| *row));
+                    if screen_row(&frame, 0).starts_with("xx") {
+                        break;
+                    }
+                }
+            }
+
+            assert!(rows.contains(&0), "{rows:?}");
+            assert!(!rows.contains(&4), "{rows:?}");
+            host.close(&key);
+        });
     }
 
     fn screen_row(frame: &Frame, row: u16) -> String {
@@ -757,51 +796,59 @@ mod tests {
 
     #[test]
     fn hands_over_what_the_output_carried_besides_its_screen() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Master;
-        host.open(&spec(
-            key,
-            r"printf '\033]52;c;aGk=\007\033]7501;state=working\033\\\033]7501;state=idle\007'; read x",
-        ))
-        .unwrap();
-        let mut copied = None;
-        let mut statuses = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while statuses.len() < 2 && Instant::now() < deadline {
-            if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_millis(200)) {
-                let fed = host.feed(&key, &bytes);
-                copied = copied.or(fed.copied);
-                statuses.extend(fed.statuses);
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Master;
+            host.open(&spec(
+                key,
+                r"printf '\033]52;c;aGk=\007\033]7501;state=working\033\\\033]7501;state=idle\007'; read x",
+            ))
+            .unwrap();
+            let mut copied = None;
+            let mut statuses = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while statuses.len() < 2 && Instant::now() < deadline {
+                if let Ok(HostEvent::Output(key, bytes)) =
+                    rx.recv_timeout(Duration::from_millis(200))
+                {
+                    let fed = host.feed(&key, &bytes);
+                    copied = copied.or(fed.copied);
+                    statuses.extend(fed.statuses);
+                }
             }
-        }
 
-        assert_eq!(copied.as_deref(), Some("hi"));
-        let states: Vec<_> = statuses
-            .iter()
-            .map(|status| status.as_ref().map(|report| report.status))
-            .collect();
-        assert_eq!(states, vec![Some(Status::Working), Some(Status::Idle)]);
-        host.close(&key);
+            assert_eq!(copied.as_deref(), Some("hi"));
+            let states: Vec<_> = statuses
+                .iter()
+                .map(|status| status.as_ref().map(|report| report.status))
+                .collect();
+            assert_eq!(states, vec![Some(Status::Working), Some(Status::Idle)]);
+            host.close(&key);
+        });
     }
 
     #[test]
     fn scrolls_back_no_further_than_the_history_goes() {
-        let (mut host, rx) = host();
-        let key = PaneKey::Master;
-        host.open(&spec(key, "seq 1 40; read x")).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !screen(&mut host, &key).contains("40") && Instant::now() < deadline {
-            if let Ok(HostEvent::Output(key, bytes)) = rx.recv_timeout(Duration::from_millis(200)) {
-                host.feed(&key, &bytes);
+        in_time(|| {
+            let (mut host, rx) = host();
+            let key = PaneKey::Master;
+            host.open(&spec(key, "seq 1 40; read x")).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !screen(&mut host, &key).contains("40") && Instant::now() < deadline {
+                if let Ok(HostEvent::Output(key, bytes)) =
+                    rx.recv_timeout(Duration::from_millis(200))
+                {
+                    host.feed(&key, &bytes);
+                }
             }
-        }
 
-        let top = host.frame(&key, false, Some(u32::MAX)).unwrap();
+            let top = host.frame(&key, false, Some(u32::MAX)).unwrap();
 
-        let back = top.history.unwrap();
-        assert!(back > 0 && back < 40, "{back}");
-        assert_eq!(screen_row(&top, 0).trim(), "1");
-        assert!(top.full && top.cursor.is_none());
-        host.close(&key);
+            let back = top.history.unwrap();
+            assert!(back > 0 && back < 40, "{back}");
+            assert_eq!(screen_row(&top, 0).trim(), "1");
+            assert!(top.full && top.cursor.is_none());
+            host.close(&key);
+        });
     }
 }
