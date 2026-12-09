@@ -251,7 +251,7 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     let store = Store::at(dir.path().to_path_buf());
     let id = started_flow(&store, dir.path(), "csv", "codex-sign-in");
     let script = dir.path().join("sign-in-codex");
-    executable(
+    warm_executable(
         &script,
         "#!/bin/sh\nprintf '\\033]7501;state=blocked:app=codex:kind=auth\\033\\\\'\nexec cat > /dev/null\n",
     );
@@ -287,7 +287,7 @@ fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
     let id = started_flow(&store, dir.path(), "trust", "claude-trust");
     let script = dir.path().join("trust-claude");
     let trust = r"\033]7501;state=blocked:app=claude-code:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\033\\";
-    executable(&script, &format!("#!/bin/sh\nprintf '{trust}'\nexec cat\n"));
+    warm_executable(&script, &format!("#!/bin/sh\nprintf '{trust}'\nexec cat\n"));
     let claude = Agent {
         command: vec![script.display().to_string()],
         prompt: None,
