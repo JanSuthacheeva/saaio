@@ -930,6 +930,29 @@ fn a_worker_whose_agent_could_not_start_starts_fresh_when_reopened() {
 }
 
 #[test]
+fn a_worker_whose_fresh_start_cannot_open_after_a_failed_resume_blocks() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "missing", "shell");
+    let shell = Agent {
+        command: vec![dir.path().join("missing-agent").display().to_string()],
+        prompt: Some(String::new()),
+        adapter: None,
+        resume: Some(vec!["sh".into(), "-c".into(), "exit 23".into()]),
+    };
+    let (paths, handle) =
+        start_with_agents(dir.path(), BTreeMap::from([("shell".to_string(), shell)]));
+
+    wait_until("the worker's fresh start never blocked", || {
+        store.events(id).unwrap().iter().any(|event| {
+            matches!(&event.kind, EventKind::Blocked { reason }
+                if reason.starts_with("could not start the agent: could not start "))
+        })
+    });
+    stop(&paths, handle);
+}
+
+#[test]
 fn closes_a_flow_pane_on_request_and_says_when_there_is_none() {
     let dir = TempDir::new().unwrap();
     let store = Store::at(dir.path().to_path_buf());
