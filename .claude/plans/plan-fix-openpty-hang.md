@@ -136,7 +136,7 @@ opens, so no caller can be held by it:
 
 ## Tasks
 
-- [ ] Add `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time` in `src/server/host.rs`
+- [x] Add `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time` in `src/server/host.rs`
   (a `Host::with_pty` whose opener parks forever, limit 200 ms, `open` run on a thread and
   awaited 30 s; fails today with "open did not return within 30 s", since `spawn` calls the
   opener on its own thread), then open the PTY through `open_in_time`; the pane is Failed with

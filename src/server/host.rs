@@ -5,12 +5,12 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{CommandBuilder, MasterPty, PtyPair, PtySize, native_pty_system};
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use super::backlog::Backlog;
@@ -27,6 +27,11 @@ const HISTORY: usize = 10_000;
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
 /// How long an exit waits for the last output still in the PTY.
 const DRAIN: Duration = Duration::from_millis(500);
+/// How long a pseudo-terminal gets to open.
+const OPEN_LIMIT: Duration = Duration::from_secs(10);
+
+/// How a pseudo-terminal opens: the system's, or a stand-in in tests.
+type OpenPty = Arc<dyn Fn(PtySize) -> Result<PtyPair> + Send + Sync>;
 
 /// What a pane's output carried besides its screen.
 #[derive(Debug, Default)]
@@ -45,13 +50,14 @@ pub enum HostEvent {
 }
 
 /// Every pane: a PTY, the process in it and the Terminal showing its screen.
-#[derive(Debug)]
 pub struct Host {
     panes: BTreeMap<PaneKey, Pane>,
     size: Size,
     events: Sender<HostEvent>,
     /// Output the panes' readers sent and feed has not taken yet.
     backlog: Arc<Backlog>,
+    open_pty: OpenPty,
+    open_limit: Duration,
 }
 
 /// No reader waits on a Host that will feed nothing more.
@@ -85,6 +91,16 @@ impl fmt::Debug for Process {
     }
 }
 
+impl fmt::Debug for Host {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("Host")
+            .field("panes", &self.panes)
+            .field("size", &self.size)
+            .field("open_limit", &self.open_limit)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Host {
     pub fn new(size: Size, events: Sender<HostEvent>) -> Host {
         Host {
@@ -92,7 +108,22 @@ impl Host {
             size,
             events,
             backlog: Arc::default(),
+            open_pty: Arc::new(system_pty),
+            open_limit: OPEN_LIMIT,
         }
+    }
+
+    #[cfg(test)]
+    fn with_pty(
+        size: Size,
+        events: Sender<HostEvent>,
+        open_pty: OpenPty,
+        open_limit: Duration,
+    ) -> Host {
+        let mut host = Host::new(size, events);
+        host.open_pty = open_pty;
+        host.open_limit = open_limit;
+        host
     }
 
     /// Spawns the child in a new PTY with a reader and a waiter thread; its pid. On Err the pane is
@@ -307,9 +338,13 @@ impl Host {
 
     fn spawn(&self, spec: &PaneSpec) -> Result<Process> {
         let (program, args) = spec.argv.split_first().context("empty command")?;
-        let pair = native_pty_system()
-            .openpty(pty_size(self.size))
-            .context("could not open a pseudo-terminal")?;
+        let pair = open_in_time(
+            &self.open_pty,
+            pty_size(self.size),
+            self.open_limit,
+            spec.key,
+        )
+        .context("could not open a pseudo-terminal")?;
         let mut command = CommandBuilder::new(program);
         command.args(args);
         command.cwd(&spec.cwd);
@@ -387,6 +422,28 @@ impl Host {
             exited,
         })
     }
+}
+
+/// `open` on a thread of its own, so an openpty that never returns fails the pane after `limit`
+/// instead of holding the thread that owns every pane: macOS can re-run the grant of a
+/// pseudo-terminal whose device node it failed to make forever. Nothing can interrupt that, so
+/// the thread is left to end with the process; one that answers late drops its pair, closing it.
+fn open_in_time(open: &OpenPty, size: PtySize, limit: Duration, key: PaneKey) -> Result<PtyPair> {
+    let (done, answer) = mpsc::channel();
+    let open = Arc::clone(open);
+    threads::spawn(format!("pane {key} pty"), move || {
+        let _ = done.send(open(size));
+    })
+    .context("could not start the thread that opens it")?;
+    match answer.recv_timeout(limit) {
+        Ok(pair) => pair,
+        Err(RecvTimeoutError::Timeout) => bail!("the system gave none within {limit:?}"),
+        Err(RecvTimeoutError::Disconnected) => bail!("the thread that opens it ended"),
+    }
+}
+
+fn system_pty(size: PtySize) -> Result<PtyPair> {
+    native_pty_system().openpty(size)
 }
 
 fn pty_size(size: Size) -> PtySize {
@@ -568,6 +625,38 @@ mod tests {
         assert!(screen(&mut host, &key).contains("/no/such/program"));
         host.fail(PaneKey::Master, "no agent named x".into());
         assert!(screen(&mut host, &PaneKey::Master).contains("no agent named x"));
+    }
+
+    #[test]
+    fn a_pseudo_terminal_that_never_opens_fails_its_pane_in_time() {
+        let (events, _rx) = mpsc::channel();
+        let never: OpenPty = Arc::new(|_| -> Result<PtyPair> {
+            loop {
+                thread::park();
+            }
+        });
+        let limit = Duration::from_millis(200);
+        let mut host = Host::with_pty(Size { cols: 40, rows: 5 }, events, never, limit);
+        let (done, answer) = mpsc::channel();
+        threads::spawn("open test", move || {
+            let opened = host.open(&spec(PaneKey::Master, "true"));
+            let status = host.status(&PaneKey::Master).cloned();
+            let _ = done.send((opened.map_err(|error| format!("{error:#}")), status));
+        })
+        .unwrap();
+
+        let (opened, status) = answer
+            .recv_timeout(Duration::from_secs(30))
+            .expect("open did not return within 30 s");
+
+        let reason = "could not open a pseudo-terminal: the system gave none within 200ms";
+        assert_eq!(opened, Err(reason.to_string()));
+        assert_eq!(
+            status,
+            Some(PaneStatus::Failed {
+                reason: reason.to_string()
+            })
+        );
     }
 
     #[test]
