@@ -180,53 +180,54 @@ itself, so server.log is one file for good and no lookup can race a name change.
 
 ## Review
 
-Reviewed 2026-12-09 in an isolated context against `origin/main...HEAD` (c07ec89), then the fix
-below once more by a fresh agent.
+Second review 2026-12-09 in an isolated context against `origin/main...HEAD` (9abec4a): the
+commits after the first review (84ac76b, task "Follow a deleted server.log") and the branch as a
+whole. The first round fixed one finding: the server's threads shared one flock on stderr, so one
+thread's unlock let another's lock go mid-write; fixed by the `WRITING` mutex (dd6b1fa). Its open
+item, a deleted server.log never followed, is now built and was the focus of this round.
 
 ### Fixed
 
-- Threads of the server shared one flock: `write_stderr` locks a dup of stderr, and every dup is
-  the same open file, so a second thread's lock was a no-op and its unlock let the first
-  thread's lock go mid-write. Another process could then copy server.log aside and empty it
-  before that write landed, losing the line. Shown with a C program (a dup's `LOCK_NB` succeeds
-  on another thread; after its unlock a separate open can lock) and the test
-  `a_write_keeps_the_lock_another_thread_holds_on_the_same_file`, which fails without the fix.
-  Fixed by a `WRITING` mutex around `write_locked` (dd6b1fa).
+Nothing new this round. The task's regression test was checked to fail without the fix: with
+the tick calling `open` in place of `follow`, `a_server_whose_log_was_deleted_writes_to_a_new_log`
+fails after its 30 s limit.
 
 ### Open
 
-- Decided 2026-12-09: fix (task "Follow a deleted server.log"). A server.log deleted by hand
-  (or moved aside by an older saaio across an update) is never followed any more: the server
-  keeps writing to the unlinked file, and its tick's `rotate_at`
-  recreates an empty server.log that stays empty. E2E in a scratch store: `saaio server`
-  started with `>>server.log 2>>server.log`, `rm server.log`, an unreadable hello sent; server.log
-  then held only `saaio --stop`'s own line, no "refused an unreadable hello" and no "stopped".
-  On main `follow` reopened the log once stderr was no longer at its path. The plan dropped
-  `follow` on purpose and named only the update case. Recommendation: keep a narrow follow on
-  the tick (stderr a regular file and `!writes_to(log)` -> `open(log)` and dup2 it onto stdout
-  and stderr, under `WRITING`), since no rename is involved any more; a deliberate choice for
-  Jan, as it brings back `rustix`'s `stdio` feature and the removed e2e test.
-- Child processes the server starts with inherited stderr (none found: hooks and git write to
-  pipes or their own logs) would write without the lock; nothing to do today.
-- Minor, not fixed: rotation now reads the whole log (about 1 MiB) into memory under the lock,
-  and a crash between the copy and the truncate leaves the lines in both files; both harmless.
+- Minor, not fixed (not shown by a test): `write_stderr` duplicates stderr before it takes
+  `WRITING`, so `follow` holding `WRITING` around its dup2 does not keep a line out of the old
+  file: a thread that duplicated stderr just before the dup2 writes that one line to the deleted
+  file (or, moved aside by an older saaio, to server.log.1). The lines written between the
+  deletion and the next tick (up to 500 ms) go there anyway, so it changes nothing a user sees.
+  Recommendation: if touched again, duplicate stderr inside `write_locked`'s `WRITING` section,
+  so the mutex in `follow` means what it says.
+- Unchanged from the first round: a child the server starts with inherited stderr would write
+  without the lock (none today: hooks and git write to pipes or their own logs); rotation reads
+  the whole log (about 1 MiB) into memory under the lock, and a crash between the copy and the
+  truncate leaves the lines in both files. All harmless.
+- A server.log moved aside by an older saaio (a hook of the earlier binary across an update) can
+  still hit the macOS rename race until every saaio is updated; nothing to do.
 
 ### Where to look
 
 1. `src/server_log.rs` `rotate` and `open_with`: copy through `write_atomic`, then `set_len(0)`,
-   all under the flock on server.log; what a failed copy or read does (the log only grows; a
-   read error fails `open`, so `ensure_server` fails "could not open").
-2. `src/server_log.rs` `write_stderr` -> `write_locked` with `WRITING`: the server's lines and
-   the panic hook's line and backtrace, one write each.
-3. `src/server.rs` `serve`'s tick (`rotate_at`) and `log` set once from `writes_to`: the open
-   item above lives here.
+   all under the flock on server.log; a failed copy leaves the log only longer, a read error
+   fails `open`, so `ensure_server` fails "could not open".
+2. `src/server_log.rs` `follow`, called from `src/server.rs` `serve`'s tick (`log` set once from
+   `writes_to` at start, so a server in a terminal never follows): opens server.log through
+   `open` (creating and rotating it), and only when stderr is no longer that file dup2s it onto
+   stdout and stderr. No rename anywhere, so the macOS race cannot come back.
+3. `src/server_log.rs` `write_stderr` -> `write_locked` with `WRITING`: every server line and the
+   panic hook's line and backtrace in one locked write; the open item above lives here.
 
-Routine, skim: docs/files.md, CHANGELOG, CLAUDE.md, the renamed tests in `src/client.rs` and
-`tests/cli/server.rs`, Cargo.toml dropping rustix's `stdio`.
+Routine, skim: docs/files.md, CHANGELOG, CLAUDE.md, Cargo.toml (rustix `stdio`, as on main), the
+renamed tests in `src/client.rs` and `tests/cli/server.rs`. Against main, `src/server.rs` and
+Cargo.toml are unchanged: the branch now only changes how `open` and `follow` rotate.
 
 ### Checks
 
 `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and
-`cargo test --all-features` passed at dd6b1fa. The security review (`/security-review`) ran on
-`origin/main...HEAD`: no findings (the copy goes through `write_atomic`, which never writes
-through a link at server.log.1).
+`cargo test --all-features` passed at 77e8ab9; only the plan changed after it. The security review
+(`/security-review`) ran again on `origin/main...HEAD`: no findings (server.log and
+server.log.1 live in a folder closed to others, the copy goes through `write_atomic`, and
+`follow` dup2s only that same private path).
