@@ -84,9 +84,11 @@ opens, so no caller can be held by it:
   - `Host` gains `open_pty: OpenPty` and `open_limit: Duration`. `Host::new(size, events)` keeps
     its signature and uses `system_pty` and `OPEN_LIMIT`;
     `#[cfg(test)] fn with_pty(size: Size, events: Sender<HostEvent>, open_pty: OpenPty, open_limit: Duration) -> Host`.
-  - `fn system_pty(size: PtySize) -> Result<PtyPair>` - `native_pty_system().openpty(size)`,
-    tried up to 3 times while it fails, since the kernel leaks EREDRIVEOPEN ("redrive the open")
-    under load and the next try succeeds.
+  - `fn system_pty(size: PtySize) -> Result<PtyPair>` - `native_pty_system().openpty(size)`
+    through `fn tried_again(open: &dyn Fn(PtySize) -> Result<PtyPair>, size: PtySize) -> Result<PtyPair>`,
+    which tries up to `OPEN_TRIES` (3) times while it fails, since the kernel leaks EREDRIVEOPEN
+    ("redrive the open") under load and the next try succeeds. (Built: `tried_again` split out
+    so a test can hand it an opener that fails.)
   - `fn open_in_time(open: &OpenPty, size: PtySize, limit: Duration, key: PaneKey) -> Result<PtyPair>`
     - runs `open` on a thread named `pane <key> pty` (`threads::spawn`), waits for its answer
     `limit` at most; past it, Err "could not open a pseudo-terminal: the system gave none
@@ -141,7 +143,7 @@ opens, so no caller can be held by it:
   awaited 30 s; fails today with "open did not return within 30 s", since `spawn` calls the
   opener on its own thread), then open the PTY through `open_in_time`; the pane is Failed with
   the reason
-- [ ] Add `an_open_that_fails_once_is_tried_again` (an opener failing on its first call, the
+- [x] Add `an_open_that_fails_once_is_tried_again` (an opener failing on its first call, the
   system's after) and the retry in `system_pty`
 - [ ] Add a server test in `src/server/tests/` where a worker's pane fails to open again
   (`reopen_worker`, its agent's program gone) and its log gets

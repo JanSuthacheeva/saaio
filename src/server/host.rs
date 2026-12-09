@@ -30,6 +30,9 @@ const DRAIN: Duration = Duration::from_millis(500);
 /// How long a pseudo-terminal gets to open.
 const OPEN_LIMIT: Duration = Duration::from_secs(10);
 
+/// How often a pseudo-terminal that fails to open is tried.
+const OPEN_TRIES: usize = 3;
+
 /// How a pseudo-terminal opens: the system's, or a stand-in in tests.
 type OpenPty = Arc<dyn Fn(PtySize) -> Result<PtyPair> + Send + Sync>;
 
@@ -442,8 +445,22 @@ fn open_in_time(open: &OpenPty, size: PtySize, limit: Duration, key: PaneKey) ->
     }
 }
 
+/// The system's openpty, tried again while it fails.
 fn system_pty(size: PtySize) -> Result<PtyPair> {
-    native_pty_system().openpty(size)
+    tried_again(&|size| native_pty_system().openpty(size), size)
+}
+
+/// `open` up to OPEN_TRIES times while it fails: under load macOS hands its internal "redrive
+/// the open" (-6) to the caller, and the next try succeeds.
+fn tried_again(open: &dyn Fn(PtySize) -> Result<PtyPair>, size: PtySize) -> Result<PtyPair> {
+    let mut opened = open(size);
+    for _ in 1..OPEN_TRIES {
+        if opened.is_ok() {
+            break;
+        }
+        opened = open(size);
+    }
+    opened
 }
 
 fn pty_size(size: Size) -> PtySize {
@@ -463,6 +480,7 @@ fn signal_group(pid: Pid, signal: Signal) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc::Receiver;
     use std::time::Instant;
 
@@ -657,6 +675,39 @@ mod tests {
                 reason: reason.to_string()
             })
         );
+    }
+
+    #[test]
+    fn an_open_that_fails_once_is_tried_again() {
+        let calls = AtomicUsize::new(0);
+        let open = |size| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                bail!("failed to openpty: Unknown error: -6");
+            }
+            system_pty(size)
+        };
+
+        let pair = tried_again(&open, pty_size(Size { cols: 40, rows: 5 }));
+
+        assert!(pair.is_ok(), "{:?}", pair.err());
+        assert_eq!(calls.into_inner(), 2);
+    }
+
+    #[test]
+    fn an_open_that_keeps_failing_fails_after_three_tries() {
+        let calls = AtomicUsize::new(0);
+        let open = |_| -> Result<PtyPair> {
+            calls.fetch_add(1, Ordering::SeqCst);
+            bail!("failed to openpty: out of pseudo-terminals");
+        };
+
+        let pair = tried_again(&open, pty_size(Size { cols: 40, rows: 5 }));
+
+        assert_eq!(
+            pair.err().map(|error| error.to_string()),
+            Some("failed to openpty: out of pseudo-terminals".to_string())
+        );
+        assert_eq!(calls.into_inner(), 3);
     }
 
     #[test]
