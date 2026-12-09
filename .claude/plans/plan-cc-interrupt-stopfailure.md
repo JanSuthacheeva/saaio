@@ -195,9 +195,9 @@ Blocked after a failure.
 - [x] Add `adapter::INTERRUPTED` and use it in `codex::translate`
 - [x] Claude Code: `Interrupt` in EVENTS, `translate` -> Idle interrupted, `turn` -> Turn::Idle, with fixture tests (both reasons, a subagent's payload)
 - [x] Claude Code: `StopFailure` in EVENTS, `failure(payload)`, `translate` -> Blocked, `turn` -> Turn::Ended, with fixture tests (rate limit, server error, no message, no error, long message)
-- [ ] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
-- [ ] `Adapter::hooks_failed_turn` replaces `hooks_interrupt`; `failed_turn` gates on it; remove `interrupted`, `Server::interrupt` and the idle branch with their unit tests
-- [ ] Server tests: drop the three Esc tests, move the master failed-turn test to a Codex stand-in, add a Claude Code error report that blocks nothing
+- [x] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
+- [x] `Adapter::hooks_failed_turn` replaces `hooks_interrupt`; `failed_turn` gates on it; remove `interrupted`, `Server::interrupt` and the idle branch with their unit tests
+- [x] Server tests: drop the three Esc tests, move the master failed-turn test to a Codex stand-in, add a Claude Code error report that blocks nothing
 - [ ] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
 - [ ] Docs, CLAUDE.md, HANDOVER, CHANGELOG (Unreleased) and the background-agents plan's Esc note
 - [ ] End-to-end: scratch store, `saaio start` a Claude Code worker; Esc mid-turn alone and beside a background agent; a failed turn against a local server answering 429; check the board, `saaio status`, and that a master message still wakes the worker after each; `saaio --stop`
