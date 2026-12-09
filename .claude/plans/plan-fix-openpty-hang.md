@@ -153,7 +153,7 @@ opens, so no caller can be held by it:
   never blocked"), then `Panes::block` on every worker open path
 - [x] Add `in_time` and run every pane-opening test in `src/server/host.rs` in it, starting with
   `sends_only_changed_rows_after_the_first_frame`
-- [ ] CHANGELOG `## [Unreleased]` Fixed: a pane whose pseudo-terminal macOS never opens fails
+- [x] CHANGELOG `## [Unreleased]` Fixed: a pane whose pseudo-terminal macOS never opens fails
   with its reason after 10 s instead of freezing every session; add this plan to CLAUDE.md's
   plan list
 - [ ] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, `XDG_STATE_HOME` inside it),

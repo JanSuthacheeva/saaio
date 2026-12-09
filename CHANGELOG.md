@@ -29,6 +29,9 @@ All notable changes to saaio are listed here. The format follows
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
   session running on a busy machine while the focused pane printed, though the UI said it
   stopped.
+- A pane whose pseudo-terminal macOS never hands over, which can happen on a busy machine, no
+  longer freezes the server and with it every session: after 10 s that pane fails, and its flow
+  shows `blocked` with the reason. A pseudo-terminal that fails to open is tried three times.
 - A Claude Code worker or master whose turn ends while its background subagents still run shows
   `delegated` with their names, instead of `done` or `idle`, and the master is no longer woken
   for it; it turns `idle` or `done` once a turn ends with none left running
