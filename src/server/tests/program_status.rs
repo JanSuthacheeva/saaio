@@ -268,7 +268,7 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     };
     let agents = BTreeMap::from([("codex-sign-in".to_string(), codex)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let sign_in = super::super::startup::dialog_question(Some(Need::Auth), None);
+    let sign_in = super::super::startup::dialog_question(None, Some(Need::Auth), None);
 
     wait_until("the sign-in never waited", || {
         waits_on(&store, id, &sign_in) > 0
@@ -276,6 +276,42 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     thread::sleep(grace + WATCH_EVERY * 2);
 
     assert_eq!(waits_on(&store, id, &sign_in), 1);
+    assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_startup_dialogs_own_record_before_a_codex_workers_first_turn_waits_at_once_naming_it() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "hooks", "codex-hooks");
+    let script = dir.path().join("hooks-codex");
+    let raw = fixture("program_status/fixtures/codex-0.174-startup.raw");
+    warm_executable(
+        &script,
+        &format!("#!/bin/sh\ncat '{raw}'\nexec cat > /dev/null\n"),
+    );
+    let codex = Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::Codex),
+        resume: None,
+    };
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("codex-hooks".to_string(), codex)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let asked = "the hooks review holds the first turn: answer it in its pane";
+
+    wait_until("the hooks review never waited", || {
+        waits_on(&store, id, asked) > 0
+    });
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(waits_on(&store, id, asked), 1);
     assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
     stop(&paths, handle);
 }

@@ -102,17 +102,27 @@ pub(super) fn startup_dialog(&mut self, key: &PaneKey, startup: Startup)
 ```
 
 It never touches `PaneState::status` (the main record, which the interrupt and failed-turn checks
-compare). A blocked report goes through `blocked_at_start(None, Some(&report), adapter, flow,
-began)` and then `wait_on_dialog`, which gains the dialog:
+compare). A blocked report goes through its own check and then `wait_on_dialog`:
+
+```rust
+/// True when a startup dialog's `report` holds a worker in a harness saaio hooks before its first
+/// turn (`began` false): blocked, its flow working or waiting on the dialog before it.
+fn dialog_at_start(report: &Report, adapter: Option<Adapter>, flow: Option<&FlowView>, began: bool) -> bool
+```
+
+(Changed in the build: `blocked_at_start` acts only on a working flow, but Codex shows its startup
+dialogs one after another, so the hooks review arrives while the flow already waits on the trust
+dialog; the recorded fixture proved it.) `wait_on_dialog` gains the dialog:
 `fn wait_on_dialog(&mut self, id: FlowId, dialog: Option<&str>, need: Option<Need>, message: Option<&str>)`.
-A `clear` does nothing: the first turn's UserPromptSubmit appends Working, which ends the wait, as
-for the main record today. `fold::changes` keeps a repeated report from appending twice.
+A `clear` does nothing: the next dialog's wait or the first turn's UserPromptSubmit, which appends
+Working, ends the wait, as for the main record today. `fold::changes` keeps a repeated report from appending twice.
 
 `src/server/startup.rs`:
 `pub(super) fn dialog_question(dialog: Option<&str>, need: Option<Need>, message: Option<&str>) -> String`
 names the dialog when there is one: `trust` -> "the folder trust dialog", `hooks` -> "the hooks
-review", `update` -> "the update prompt", another name -> "the <name> dialog" (cut with
-`text::truncated`); with no dialog, as today by `need`. E.g. `the hooks review holds the first
+review", `update` -> "the update prompt", another name -> "the <name> dialog" (its first
+`DIALOG_CHARS`, 40, characters; changed in the build from `text::truncated`, whose
+"use --full" hint does not belong in a stored question); with no dialog, as today by `need`. E.g. `the hooks review holds the first
 turn: answer it in its pane`.
 
 Older Codex is untouched: a main record that says blocked still goes through `program_status`, and
@@ -144,7 +154,7 @@ a Codex that reports nothing (0.172) still gets the stall guess.
   bodies parse to `Sequence::Startup` with their dialog and report, `state=working:id=task-1`
   still None (fails today: `left: None, right: Some(Startup(..))`), then make `parse` read
   `id=startup/<dialog>`; extend `strategies.rs` and the property tests to startup records
-- [ ] Add a test in `src/server/tests/program_status.rs`: a Codex worker whose pane writes the
+- [x] Add a test in `src/server/tests/program_status.rs`: a Codex worker whose pane writes the
   recorded `id=startup/hooks` record waits on `the hooks review holds the first turn: answer it in
   its pane` without waiting for the grace (fails today: still working), then carry `Startup`
   through `Terminal::feed`, `Fed`, `Server::startup_dialog`, `wait_on_dialog` and

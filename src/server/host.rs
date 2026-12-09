@@ -16,7 +16,7 @@ use rustix::process::{Pid, Signal, kill_process_group};
 use super::backlog::Backlog;
 use super::pane_input::PaneInput;
 use crate::launch::pane::PaneSpec;
-use crate::program_status::Report;
+use crate::program_status::{Report, Startup};
 use crate::proto::{Frame, PaneInfo, PaneKey, PaneStatus, Size};
 use crate::server::terminal::Terminal;
 use crate::threads;
@@ -35,6 +35,8 @@ pub struct Fed {
     pub copied: Option<String>,
     /// Its status reports (OSC 7501), in order; None for a `clear`.
     pub statuses: Vec<Option<Report>>,
+    /// Its startup dialogs' records (OSC 7501 `id=startup/<dialog>`), in order.
+    pub startups: Vec<Startup>,
 }
 
 /// What the pane threads report to the thread that owns the Host.
@@ -161,6 +163,7 @@ impl Host {
         Fed {
             copied: pane.term.copied(),
             statuses: pane.term.statuses(),
+            startups: pane.term.startups(),
         }
     }
 

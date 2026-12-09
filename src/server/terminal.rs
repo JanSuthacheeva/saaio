@@ -10,7 +10,7 @@ use alacritty_terminal::term::cell::Flags as CellFlags;
 use alacritty_terminal::term::{Config, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, NamedColor, Processor, Rgb};
 
-use crate::program_status::{QUERY_ANSWER, Report, Scanner, Sequence, VERSION_ANSWER};
+use crate::program_status::{QUERY_ANSWER, Report, Scanner, Sequence, Startup, VERSION_ANSWER};
 use crate::proto::{Cell, Color, Flags, Modes, Mouse, Size};
 
 /// Foreground and background a program is told when it asks (OSC 10/11).
@@ -32,6 +32,7 @@ pub struct Terminal {
     listener: Listener,
     scanner: Scanner,
     statuses: Vec<Option<Report>>,
+    startups: Vec<Startup>,
 }
 
 impl fmt::Debug for Terminal {
@@ -39,6 +40,7 @@ impl fmt::Debug for Terminal {
         f.debug_struct("Terminal")
             .field("listener", &self.listener)
             .field("statuses", &self.statuses)
+            .field("startups", &self.startups)
             .finish_non_exhaustive()
     }
 }
@@ -117,6 +119,7 @@ impl Terminal {
             listener,
             scanner: Scanner::default(),
             statuses: Vec::new(),
+            startups: Vec::new(),
         }
     }
 
@@ -135,7 +138,10 @@ impl Terminal {
                     self.statuses.push(status);
                     continue;
                 }
-                Sequence::Startup(_) => continue,
+                Sequence::Startup(startup) => {
+                    self.startups.push(startup);
+                    continue;
+                }
             };
             self.listener
                 .replies
@@ -149,6 +155,11 @@ impl Terminal {
     /// The program's status reports since the last call, drained; None for a `clear`.
     pub fn statuses(&mut self) -> Vec<Option<Report>> {
         std::mem::take(&mut self.statuses)
+    }
+
+    /// The program's startup dialogs' records since the last call, drained.
+    pub fn startups(&mut self) -> Vec<Startup> {
+        std::mem::take(&mut self.startups)
     }
 
     /// When the synchronized update the program has open times out, if one is open.
@@ -382,7 +393,7 @@ fn asked_color(index: usize) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program_status::Status;
+    use crate::program_status::{Need, Status};
 
     fn term(cols: u16, rows: u16) -> Terminal {
         Terminal::new(Size { cols, rows }, 100)
@@ -483,6 +494,28 @@ mod tests {
         assert_eq!(term.statuses(), vec![]);
         assert_eq!(text(&term.row(0, 0)), "abc");
         assert_eq!(term.replies(), b"");
+    }
+
+    #[test]
+    fn keeps_a_startup_dialogs_record_apart_from_the_status_reports() {
+        let mut term = term(30, 2);
+
+        term.feed(b"a\x1b]7501;state=blocked:kind=permission:id=startup/hooks\x1b\\b");
+
+        assert_eq!(term.statuses(), vec![]);
+        assert_eq!(
+            term.startups(),
+            vec![Startup {
+                dialog: "hooks".into(),
+                report: Some(Report {
+                    status: Status::Blocked,
+                    need: Some(Need::Permission),
+                    message: None
+                })
+            }]
+        );
+        assert_eq!(term.startups(), vec![]);
+        assert_eq!(text(&term.row(0, 0)), "ab");
     }
 
     #[test]
