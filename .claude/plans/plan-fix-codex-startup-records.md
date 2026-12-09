@@ -167,3 +167,41 @@ a Codex that reports nothing (0.172) still gets the stall guess.
 - [x] End-to-end: run reproduction 2 again and see `waiting` within the first 5 s with the question
   `the hooks review holds the first turn: answer it in its pane`; with codex 0.172.0 on PATH the
   stall guess still comes at 30 s
+
+## Review
+
+Reviewed 2026-12-09 in an isolated context against this plan and CLAUDE.md.
+
+**Fixed**
+
+- A startup dialog's record replaced any waiting flow's question, not only a wait saaio recorded at
+  start: a resumed Codex worker waiting on its own question (`Which approach: A or B?`) lost it to
+  `the update prompt holds the first turn`, and after the prompt was answered the flow kept saying
+  so. Shown by the server test `a_startup_dialog_of_a_resumed_worker_keeps_the_question_it_waits_on`
+  (failed: 1 update wait, want 0). Now a waiting flow counts only when `PaneState::waits_at_start`
+  is set (by `wait_on_dialog` or the stall guess, cleared when a pane opens). 2de4bf0
+- A startup dialog's name could carry C1 control characters (U+0085) into the stored question's
+  source and server.log, unlike `msg`, which rejects `char::is_control`. `parse` now drops such a
+  record. 88fd0e5
+
+**Open**
+
+- A resumed worker that was working when its pane closed and then shows a startup dialog (main or
+  own record) still waits with "... holds the first turn", though it is not its first turn. Same as
+  the main record before this branch; recommend leaving it.
+
+**Where to look**
+
+1. `src/server/program_status.rs` `startup_dialog` -> `dialog_at_start` -> `wait_on_dialog`: which
+   flows a startup record may move to waiting, and `waits_at_start`.
+2. `src/program_status.rs` `parse`: which `id` records are read and which stay ignored (Claude
+   Code's per-task records).
+3. `src/server/startup.rs` `dialog_question`: the stored wording for each dialog.
+
+Routine, skim: `terminal.rs`/`host.rs`/`server.rs` plumbing of `Startup`, `strategies.rs`, docs.
+
+**Checks**
+
+`cargo test --all-features` and `cargo clippy --all-targets --all-features -- -D warnings` pass at
+88fd0e5. The security review (`/security-review`) ran: no findings; its one hardening note is the
+second fix above. The fixes were reviewed again by a fresh agent: no problems found.
