@@ -160,7 +160,7 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
   `Server::agent_version` with its cache and `system::semver`
 - [x] Docs: `docs/agents.md`, `docs/HANDOVER.md` (the cap, the snapshot, the unknown-flag exit),
   CHANGELOG Fixed lines
-- [ ] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, `XDG_STATE_HOME` inside), start a
+- [x] End-to-end: in a scratch store (`SAAIO_HOME=$(mktemp -d)`, `XDG_STATE_HOME` inside), start a
   Claude Code flow, let it take a turn, `saaio --stop`, open the UI again so it resumes; `ps -E`
   (or `ps eww`) on the resumed `claude` shows `--system-prompt-snapshot off` in its argv and
   `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` in its env; the rewake reproduction with
