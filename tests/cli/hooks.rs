@@ -397,6 +397,84 @@ fn a_claude_code_turn_beside_running_subagents_stays_delegated_until_none_runs()
 }
 
 #[test]
+fn a_claude_code_interrupt_leaves_the_flow_and_session_idle() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let busy = home.path().join(format!("waits/{id}.busy"));
+    let prompt = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"UserPromptSubmit","prompt":"go"}"#;
+    let interrupt = include_str!("../../src/adapter/fixtures/claude-code/interrupt.json");
+    let flow = || stdout(&saaio(home.path(), &["status", "shop-221", "--json"]));
+
+    hook(home.path(), Some(&id), prompt);
+    assert!(busy.exists());
+    let interrupted = hook(home.path(), Some(&id), interrupt);
+
+    assert!(interrupted.status.success());
+    assert!(interrupted.stdout.is_empty() && interrupted.stderr.is_empty());
+    let idle = flow();
+    assert!(idle.contains(r#""state": "idle""#), "{idle}");
+    assert!(idle.contains("idle: interrupted"), "{idle}");
+    assert!(!busy.exists(), "idle after an Esc, with no Stop");
+}
+
+#[test]
+fn a_claude_code_interrupt_beside_a_running_subagent_ends_the_turn_until_its_hand_back() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let busy = home.path().join(format!("waits/{id}.busy"));
+    let prompt = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"UserPromptSubmit","prompt":"go"}"#;
+    let agent = include_str!("../../src/adapter/fixtures/claude-code/pre_agent_background.json");
+    let interrupt = include_str!("../../src/adapter/fixtures/claude-code/interrupt.json");
+    let hand_back = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"UserPromptSubmit","prompt":"<agent-message from=\"sleeper\">[Subagent hand-back] done</agent-message>"}"#;
+    let stop = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"Stop","last_assistant_message":"The sleeper is done.","background_tasks":[]}"#;
+    let state = || {
+        let flow = stdout(&saaio(home.path(), &["status", "shop-221", "--json"]));
+        let line = flow.lines().find(|line| line.contains(r#""state":"#));
+        line.unwrap_or_default().trim().to_string()
+    };
+
+    hook(home.path(), Some(&id), prompt);
+    hook(home.path(), Some(&id), agent);
+    hook(home.path(), Some(&id), interrupt);
+    assert_eq!(state(), r#""state": "idle","#);
+    assert!(
+        !busy.exists(),
+        "the Esc ended the turn though the agent runs"
+    );
+
+    hook(home.path(), Some(&id), hand_back);
+    assert_eq!(state(), r#""state": "working","#);
+    assert!(busy.exists(), "the hand-back begins a turn");
+
+    hook(home.path(), Some(&id), stop);
+    assert_eq!(state(), r#""state": "idle","#);
+    assert!(!busy.exists());
+}
+
+#[test]
+fn a_claude_code_turn_that_failed_is_blocked_on_its_error() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let busy = home.path().join(format!("waits/{id}.busy"));
+    let prompt = r#"{"session_id":"7f3c0000-0000-4000-8000-000000000000","hook_event_name":"UserPromptSubmit","prompt":"go"}"#;
+    let failure =
+        include_str!("../../src/adapter/fixtures/claude-code/stop_failure_rate_limit.json");
+
+    hook(home.path(), Some(&id), prompt);
+    let failed = hook(home.path(), Some(&id), failure);
+
+    assert!(failed.status.success());
+    assert!(failed.stdout.is_empty() && failed.stderr.is_empty());
+    let flow = stdout(&saaio(home.path(), &["status", "shop-221", "--json"]));
+    assert!(flow.contains(r#""state": "blocked""#), "{flow}");
+    assert!(
+        flow.contains(r#""blocker": "turn failed: rate_limit: API Error: Server is temporarily limiting requests"#),
+        "{flow}"
+    );
+    assert!(!busy.exists(), "idle after the failed turn");
+}
+
+#[test]
 fn a_codex_master_records_its_session_and_reports_nothing() {
     let home = TempDir::new().unwrap();
     let id = new_flow(home.path(), "shop-221");
@@ -484,6 +562,24 @@ fn a_claude_code_master_turn_beside_running_subagents_stays_delegated() {
 
     let idle = fs::read_to_string(&turn).unwrap();
     assert!(idle.contains(r#""state":"idle""#), "{idle}");
+    assert!(!busy.exists());
+}
+
+#[test]
+fn a_claude_code_master_turn_that_failed_is_blocked() {
+    let home = TempDir::new().unwrap();
+    let turn = home.path().join("waits/master.turn");
+    let busy = home.path().join("waits/master.busy");
+    let prompt = r#"{"hook_event_name":"UserPromptSubmit","prompt":"status?"}"#;
+    let failure =
+        include_str!("../../src/adapter/fixtures/claude-code/stop_failure_server_error.json");
+
+    master_hook(home.path(), prompt);
+    let failed = master_hook(home.path(), failure);
+
+    assert!(failed.status.success());
+    let blocked = fs::read_to_string(&turn).unwrap();
+    assert!(blocked.contains(r#""state":"blocked""#), "{blocked}");
     assert!(!busy.exists());
 }
 

@@ -198,6 +198,6 @@ Blocked after a failure.
 - [x] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
 - [x] `Adapter::hooks_failed_turn` replaces `hooks_interrupt`; `failed_turn` gates on it; remove `interrupted`, `Server::interrupt` and the idle branch with their unit tests
 - [x] Server tests: drop the three Esc tests, move the master failed-turn test to a Codex stand-in, add a Claude Code error report that blocks nothing
-- [ ] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
+- [x] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
 - [ ] Docs, CLAUDE.md, HANDOVER, CHANGELOG (Unreleased) and the background-agents plan's Esc note
 - [ ] End-to-end: scratch store, `saaio start` a Claude Code worker; Esc mid-turn alone and beside a background agent; a failed turn against a local server answering 429; check the board, `saaio status`, and that a master message still wakes the worker after each; `saaio --stop`
