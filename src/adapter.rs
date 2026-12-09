@@ -18,6 +18,9 @@ use crate::workflow::Workflow;
 /// The longest text an adapter puts into an event: a question, a reason, a description.
 pub const REPORT_TEXT_LIMIT: usize = 200;
 
+/// The note an interrupted turn's Idle carries, in every harness.
+pub const INTERRUPTED: &str = "interrupted";
+
 /// What a worker is told about the master, added to its instructions: the master's messages arrive
 /// as hook feedback or as a prompt saaio types in, which it would rightly not take as the user's
 /// words otherwise.

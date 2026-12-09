@@ -189,8 +189,8 @@ Blocked after a failure.
 
 ## Tasks
 
-- [ ] Add the four recorded fixtures under `src/adapter/fixtures/claude-code/`
-- [ ] Add `adapter::INTERRUPTED` and use it in `codex::translate`
+- [x] Add the four recorded fixtures under `src/adapter/fixtures/claude-code/`
+- [x] Add `adapter::INTERRUPTED` and use it in `codex::translate`
 - [ ] Claude Code: `Interrupt` in EVENTS, `translate` -> Idle interrupted, `turn` -> Turn::Idle, with fixture tests (both reasons, a subagent's payload)
 - [ ] Claude Code: `StopFailure` in EVENTS, `failure(payload)`, `translate` -> Blocked, `turn` -> Turn::Ended, with fixture tests (rate limit, server error, no message, no error, long message)
 - [ ] Claude Code: arm the waiter on StopFailure and Interrupt (`WAIT_EVENTS`), settings tests for 10 events and 4 waiter events
