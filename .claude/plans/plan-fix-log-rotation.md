@@ -166,3 +166,55 @@ itself, so server.log is one file for good and no lookup can race a name change.
   scratch `SAAIO_HOME` UI-less e2e: start a server there (`saaio --stop` after), fill server.log
   past 1 MiB with appends from several `saaio hook` calls and see server.log.1 hold the old
   content and server.log keep the server's own later lines
+
+## Review
+
+Reviewed 2026-12-09 in an isolated context against `origin/main...HEAD` (c07ec89), then the fix
+below once more by a fresh agent.
+
+### Fixed
+
+- Threads of the server shared one flock: `write_stderr` locks a dup of stderr, and every dup is
+  the same open file, so a second thread's lock was a no-op and its unlock let the first
+  thread's lock go mid-write. Another process could then copy server.log aside and empty it
+  before that write landed, losing the line. Shown with a C program (a dup's `LOCK_NB` succeeds
+  on another thread; after its unlock a separate open can lock) and the test
+  `a_write_keeps_the_lock_another_thread_holds_on_the_same_file`, which fails without the fix.
+  Fixed by a `WRITING` mutex around `write_locked` (dd6b1fa).
+
+### Open
+
+- A server.log deleted by hand (or moved aside by an older saaio across an update) is never
+  followed any more: the server keeps writing to the unlinked file, and its tick's `rotate_at`
+  recreates an empty server.log that stays empty. E2E in a scratch store: `saaio server`
+  started with `>>server.log 2>>server.log`, `rm server.log`, an unreadable hello sent; server.log
+  then held only `saaio --stop`'s own line, no "refused an unreadable hello" and no "stopped".
+  On main `follow` reopened the log once stderr was no longer at its path. The plan dropped
+  `follow` on purpose and named only the update case. Recommendation: keep a narrow follow on
+  the tick (stderr a regular file and `!writes_to(log)` -> `open(log)` and dup2 it onto stdout
+  and stderr, under `WRITING`), since no rename is involved any more; a deliberate choice for
+  Jan, as it brings back `rustix`'s `stdio` feature and the removed e2e test.
+- Child processes the server starts with inherited stderr (none found: hooks and git write to
+  pipes or their own logs) would write without the lock; nothing to do today.
+- Minor, not fixed: rotation now reads the whole log (about 1 MiB) into memory under the lock,
+  and a crash between the copy and the truncate leaves the lines in both files; both harmless.
+
+### Where to look
+
+1. `src/server_log.rs` `rotate` and `open_with`: copy through `write_atomic`, then `set_len(0)`,
+   all under the flock on server.log; what a failed copy or read does (the log only grows; a
+   read error fails `open`, so `ensure_server` fails "could not open").
+2. `src/server_log.rs` `write_stderr` -> `write_locked` with `WRITING`: the server's lines and
+   the panic hook's line and backtrace, one write each.
+3. `src/server.rs` `serve`'s tick (`rotate_at`) and `log` set once from `writes_to`: the open
+   item above lives here.
+
+Routine, skim: docs/files.md, CHANGELOG, CLAUDE.md, the renamed tests in `src/client.rs` and
+`tests/cli/server.rs`, Cargo.toml dropping rustix's `stdio`.
+
+### Checks
+
+`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and
+`cargo test --all-features` passed at dd6b1fa. The security review (`/security-review`) ran on
+`origin/main...HEAD`: no findings (the copy goes through `write_atomic`, which never writes
+through a link at server.log.1).
