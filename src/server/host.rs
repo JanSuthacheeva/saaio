@@ -19,6 +19,7 @@ use crate::launch::pane::PaneSpec;
 use crate::program_status::Report;
 use crate::proto::{Frame, PaneInfo, PaneKey, PaneStatus, Size};
 use crate::server::terminal::Terminal;
+use crate::text::short_duration;
 use crate::threads;
 
 /// Lines of scrollback each pane keeps.
@@ -440,7 +441,10 @@ fn open_in_time(open: &OpenPty, size: PtySize, limit: Duration, key: PaneKey) ->
     .context("could not start the thread that opens it")?;
     match answer.recv_timeout(limit) {
         Ok(pair) => pair,
-        Err(RecvTimeoutError::Timeout) => bail!("the system gave none within {limit:?}"),
+        Err(RecvTimeoutError::Timeout) => {
+            let millis = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
+            bail!("the system gave none within {}", short_duration(millis))
+        }
         Err(RecvTimeoutError::Disconnected) => bail!("the thread that opens it ended"),
     }
 }
@@ -689,12 +693,12 @@ mod tests {
                     thread::park();
                 }
             });
-            let limit = Duration::from_millis(200);
+            let limit = Duration::from_secs(1);
             let mut host = Host::with_pty(Size { cols: 40, rows: 5 }, events, never, limit);
 
             let opened = host.open(&spec(PaneKey::Master, "true"));
 
-            let reason = "could not open a pseudo-terminal: the system gave none within 200ms";
+            let reason = "could not open a pseudo-terminal: the system gave none within 1s";
             assert_eq!(
                 opened.map_err(|error| format!("{error:#}")),
                 Err(reason.to_string())

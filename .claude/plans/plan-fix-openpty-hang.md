@@ -92,7 +92,7 @@ opens, so no caller can be held by it:
   - `fn open_in_time(open: &OpenPty, size: PtySize, limit: Duration, key: PaneKey) -> Result<PtyPair>`
     - runs `open` on a thread named `pane <key> pty` (`threads::spawn`), waits for its answer
     `limit` at most; past it, Err "could not open a pseudo-terminal: the system gave none
-    within 10 s". The thread is left behind: a grant the kernel re-runs forever cannot be
+    within 10s" (`text::short_duration`). The thread is left behind: a grant the kernel re-runs forever cannot be
     interrupted, it ends with the process; one that answers late drops its pair, closing it.
   - `Host::spawn` calls `open_in_time` in place of `native_pty_system().openpty`. The Err keeps
     the pane as Failed with that reason, as any open failure does today.
