@@ -26,6 +26,9 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- A Codex 0.174 worker held by one of Codex's startup dialogs, the folder trust dialog, the hooks
+  review or the update prompt, turns `waiting` at once with the dialog's name, such as `the hooks
+  review holds the first turn`, instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
   session running on a busy machine while the focused pane printed, though the UI said it
   stopped.
