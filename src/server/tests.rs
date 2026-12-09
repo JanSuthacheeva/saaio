@@ -644,16 +644,19 @@ fn a_claude_code_worker_with_a_transcript_resumes() {
     stop(&paths, handle);
 }
 
-/// A fake Claude Code named `claude` that answers `--version` with `version` and writes the
-/// arguments of any other start to `args` in its folder.
-fn fake_claude_code_versioned(dir: &Path, version: &str) -> Agent {
+/// A fake Claude Code whose program is `bin/<program>`: it answers `--version` with `version`,
+/// touching `probed` beside `bin`, and writes the arguments of any other start to `args` in its
+/// folder.
+fn fake_claude_code_versioned(dir: &Path, program: &str, version: &str) -> Agent {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    let script = bin.join("claude");
+    let script = bin.join(program);
+    let probed = dir.join("probed");
     warm_executable(
         &script,
         &format!(
-            "#!/bin/sh\n[ $# -eq 0 ] && exit 0\n[ \"$1\" = --version ] && echo '{version} (Claude Code)' && exit 0\necho \"$*\" > args\nexec cat\n"
+            "#!/bin/sh\n[ $# -eq 0 ] && exit 0\n[ \"$1\" = --version ] && touch '{}' && echo '{version} (Claude Code)' && exit 0\necho \"$*\" > args\nexec cat\n",
+            probed.display()
         ),
     );
     let script = script.display().to_string();
@@ -665,33 +668,52 @@ fn fake_claude_code_versioned(dir: &Path, version: &str) -> Agent {
     }
 }
 
+/// The arguments a hosted flow's worker resumed with, run by a fake Claude Code at `program` that
+/// answers `version`, and whether the server asked its version.
+fn resumed_args(program: &str, version: &str) -> (String, bool) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "talked", "versioned");
+    let project = dir.path().join("claude/projects/-x");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
+    let claude = fake_claude_code_versioned(dir.path(), program, version);
+    let (paths, handle) = start_with_agents(
+        dir.path(),
+        BTreeMap::from([("versioned".to_string(), claude)]),
+    );
+
+    let args = dir.path().join("talked/args");
+    wait_until("the worker never resumed", || {
+        fs::read_to_string(&args).is_ok_and(|text| text.contains("--resume"))
+    });
+    let text = fs::read_to_string(&args).unwrap();
+    let probed = dir.path().join("probed").exists();
+    stop(&paths, handle);
+    (text, probed)
+}
+
 #[test]
 fn a_resumed_claude_code_worker_reads_this_launchs_instructions_where_its_version_can() {
     for (version, flagged) in [("2.1.340", true), ("2.1.256", false)] {
-        let dir = TempDir::new().unwrap();
-        let store = Store::at(dir.path().to_path_buf());
-        let id = hosted_flow(&store, dir.path(), "talked", "versioned");
-        let project = dir.path().join("claude/projects/-x");
-        fs::create_dir_all(&project).unwrap();
-        fs::write(project.join(format!("{id}.jsonl")), "").unwrap();
-        let claude = fake_claude_code_versioned(dir.path(), version);
-        let (paths, handle) = start_with_agents(
-            dir.path(),
-            BTreeMap::from([("versioned".to_string(), claude)]),
-        );
-
-        let args = dir.path().join("talked/args");
-        wait_until("the worker never resumed", || {
-            fs::read_to_string(&args).is_ok_and(|text| text.contains("--resume"))
-        });
-        let text = fs::read_to_string(&args).unwrap();
+        let (text, probed) = resumed_args("claude", version);
+        assert!(probed, "{version}: never asked");
         assert_eq!(
             text.contains("--system-prompt-snapshot off"),
             flagged,
             "{version}: {text}"
         );
-        stop(&paths, handle);
     }
+}
+
+#[test]
+fn a_claude_code_wrapper_of_another_name_resumes_unasked() {
+    let (text, probed) = resumed_args("claude-wrapper", "2.1.340");
+    assert!(
+        !probed,
+        "a program not named claude is never run for its version"
+    );
+    assert!(!text.contains("--system-prompt-snapshot"), "{text}");
 }
 
 /// A fake Claude Code that keeps its transcripts elsewhere: its first command fails at once, as
