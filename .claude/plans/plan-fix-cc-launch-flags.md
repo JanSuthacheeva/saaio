@@ -166,3 +166,34 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
   `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` in its env; the rewake reproduction with
   `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` wakes past 8 with no wake-limit notice; end with
   `SAAIO_HOME=<store> saaio --stop`
+
+## Review
+
+Isolated review of `main...HEAD` at 9a85dae against this plan.
+
+- **Fixed** - The plan promises a Claude Code program not named `claude` is never run with
+  `--version`; no test checked it. Added `a_claude_code_wrapper_of_another_name_resumes_unasked`
+  (and the versioned test now also asserts `claude` was asked) - 9670367. Test-only; no
+  production code changed.
+- **Open**
+  - The pane env always sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` (`host.rs` applies the spec's
+    env over the inherited one), so a person who exported their own value in the shell that
+    starts saaio loses it. Claude Code's `settings.json` `env` should still win. Recommendation:
+    leave it; 100 is a sane ceiling and the docs name it.
+  - A start probe of `claude` that fails (1 s, at server start) is cached as `None` for the
+    server's life, so resumes go without the flag until the next server; it shows only in the
+    server's start line, not in the "could not read" line. `claude --version` takes ~10 ms here.
+    Recommendation: leave it.
+  - The first lazy probe of an absolute `.../claude` blocks the server thread up to 1 s, once per
+    program. Recommendation: leave it.
+- **Where to look**
+  1. `src/server/panes.rs` `agent_version`: the cache seeded from `System`, the `claude` name
+     gate, and its three callers (`open_master_as`, reconcile's `Facts`, `open_resumed`).
+  2. `src/launch/pane.rs` `worker_spec` and `src/adapter.rs` `wire_master`: the flag only on a
+     real resume of a non-plain session, the cap env only with a waiter.
+  3. `src/adapter/claude_code.rs` `resume_args` / `SNAPSHOT_SINCE`: an unknown flag ends Claude
+     Code, so the gate must hold.
+  Routine, skim: the `Harness`/`Facts` parameter structs, test call-site churn, docs and
+  CHANGELOG.
+- **Checks** - tests, clippy and fmt passed at 9a85dae; after 9670367 the server tests, clippy
+  and fmt pass. `/security-review` ran on `main...HEAD`: no findings.
