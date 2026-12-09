@@ -12,7 +12,7 @@ use std::{process, thread};
 use crate::private;
 use crate::text;
 
-/// The size past which server.log moves to server.log.1.
+/// The size past which server.log is copied to server.log.1 and emptied.
 pub const CAP: u64 = 1 << 20;
 
 /// server.log beside the socket.
@@ -118,14 +118,17 @@ pub fn write(now: u64, text: &str) {
 fn write_stderr(bytes: &[u8]) {
     match io::stderr().as_fd().try_clone_to_owned() {
         Ok(stderr) => {
-            let _ = locked(&File::from(stderr), File::lock, |mut file| {
-                file.write_all(bytes)
-            });
+            let _ = write_locked(&File::from(stderr), bytes);
         }
         Err(_) => {
             let _ = io::stderr().write_all(bytes);
         }
     }
+}
+
+/// Writes `bytes` to `file` under its flock.
+fn write_locked(file: &File, bytes: &[u8]) -> io::Result<()> {
+    locked(file, File::lock, |mut file| file.write_all(bytes))
 }
 
 /// Appends a line to `log` under its flock, rotating it first, for a process that is not the
@@ -254,6 +257,25 @@ mod tests {
         });
 
         assert!(fs::read_to_string(&log).unwrap().ends_with("] line\n"));
+    }
+
+    #[test]
+    fn writes_only_once_no_other_writer_holds_the_log() {
+        let dir = TempDir::new().unwrap();
+        let log = dir.path().join("server.log");
+        let stderr = open(&log, CAP).unwrap();
+        let holder = open(&log, CAP).unwrap();
+        holder.lock().unwrap();
+
+        thread::scope(|scope| {
+            let writing = scope.spawn(|| write_locked(&stderr, b"line\n").unwrap());
+            thread::sleep(std::time::Duration::from_millis(100));
+            assert_eq!(fs::read_to_string(&log).unwrap(), "");
+            holder.unlock().unwrap();
+            writing.join().unwrap();
+        });
+
+        assert_eq!(fs::read_to_string(&log).unwrap(), "line\n");
     }
 
     #[test]
