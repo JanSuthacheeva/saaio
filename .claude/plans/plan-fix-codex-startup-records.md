@@ -106,13 +106,17 @@ compare). A blocked report goes through its own check and then `wait_on_dialog`:
 
 ```rust
 /// True when a startup dialog's `report` holds a worker in a harness saaio hooks before its first
-/// turn (`began` false): blocked, its flow working or waiting on the dialog before it.
-fn dialog_at_start(report: &Report, adapter: Option<Adapter>, flow: Option<&FlowView>, began: bool) -> bool
+/// turn (`began` false): blocked, its flow working or waiting on what the server recorded since
+/// the pane opened (`waits_at_start`), such as the dialog before it.
+fn dialog_at_start(report: &Report, adapter: Option<Adapter>, flow: Option<&FlowView>, began: bool, waits_at_start: bool) -> bool
 ```
 
 (Changed in the build: `blocked_at_start` acts only on a working flow, but Codex shows its startup
 dialogs one after another, so the hooks review arrives while the flow already waits on the trust
-dialog; the recorded fixture proved it.) `wait_on_dialog` gains the dialog:
+dialog; the recorded fixture proved it. Changed in the review: a waiting flow counts only when the server
+recorded that wait since the pane opened, `PaneState::waits_at_start`, set by `wait_on_dialog` and
+the stall guess, cleared when a pane opens; else a resumed worker waiting on its own question,
+such as `Which approach: A or B?`, lost it to Codex's update prompt.) `wait_on_dialog` gains the dialog:
 `fn wait_on_dialog(&mut self, id: FlowId, dialog: Option<&str>, need: Option<Need>, message: Option<&str>)`.
 A `clear` does nothing: the next dialog's wait or the first turn's UserPromptSubmit, which appends
 Working, ends the wait, as for the main record today. `fold::changes` keeps a repeated report from appending twice.

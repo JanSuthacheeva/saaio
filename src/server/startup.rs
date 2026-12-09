@@ -123,8 +123,9 @@ impl Server {
             let tail = self.host.output_tail(&key, STALL_LINES, STALL_CHARS);
             let question = stall_question(tail.as_deref());
             let event = LogEvent::new((self.clock)(), EventKind::waiting(question));
-            if let Err(error) = self.store.append(id, &event) {
-                server_log::write((self.clock)(), &format!("{error:#}"));
+            match self.store.append(id, &event) {
+                Ok(()) => self.pane_mut(&key).waits_at_start = true,
+                Err(error) => server_log::write((self.clock)(), &format!("{error:#}")),
             }
         }
     }

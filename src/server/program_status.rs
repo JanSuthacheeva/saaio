@@ -65,6 +65,7 @@ impl Server {
             self.pane(key).adapter,
             self.flow_now(key).as_ref(),
             self.turn_began(key),
+            self.pane(key).waits_at_start,
         ) {
             self.wait_on_dialog(
                 *id,
@@ -95,7 +96,10 @@ impl Server {
             }
         });
         match recorded {
-            Ok(()) => server_log::write(now, &format!("flow {id} waits: {question}")),
+            Ok(()) => {
+                self.pane_mut(&PaneKey::Flow(id)).waits_at_start = true;
+                server_log::write(now, &format!("flow {id} waits: {question}"));
+            }
             Err(error) => server_log::write(
                 now,
                 &format!("could not record flow {id} as waiting: {error:#}"),
@@ -250,18 +254,25 @@ fn blocked_at_start(
 }
 
 /// True when a startup dialog's `report` holds a worker in a harness saaio hooks before its first
-/// turn (`began` false): blocked, its flow working or waiting on the dialog before it.
+/// turn (`began` false): blocked, its flow working or waiting on what the server recorded since
+/// the pane opened (`waits_at_start`), such as the dialog before it.
 fn dialog_at_start(
     report: &Report,
     adapter: Option<Adapter>,
     flow: Option<&FlowView>,
     began: bool,
+    waits_at_start: bool,
 ) -> bool {
     adapter.is_some()
         && !began
         && report.status == Status::Blocked
         && flow.is_some_and(|flow| {
-            !flow.is_plain() && matches!(flow.state, State::Working | State::Waiting)
+            !flow.is_plain()
+                && match flow.state {
+                    State::Working => true,
+                    State::Waiting => waits_at_start,
+                    _ => false,
+                }
         })
 }
 
@@ -563,21 +574,47 @@ mod tests {
         for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
             for flow in [starting(), waiting.clone()] {
                 assert!(
-                    dialog_at_start(&blocked(), Some(adapter), Some(&flow), false),
+                    dialog_at_start(&blocked(), Some(adapter), Some(&flow), false, true),
                     "{adapter:?} {:?}",
                     flow.state
                 );
             }
+            assert!(dialog_at_start(
+                &blocked(),
+                Some(adapter),
+                Some(&starting()),
+                false,
+                false
+            ));
         }
+    }
+
+    #[test]
+    fn a_startup_dialog_keeps_a_wait_the_server_did_not_record_since_the_pane_opened() {
+        let mut waiting = starting();
+        waiting.state = State::Waiting;
+        assert!(!dialog_at_start(
+            &blocked(),
+            Some(Adapter::Codex),
+            Some(&waiting),
+            false,
+            false
+        ));
     }
 
     #[test]
     fn a_startup_dialog_holds_nothing_after_the_first_turn_or_outside_a_worker() {
         let codex = Some(Adapter::Codex);
-        assert!(!dialog_at_start(&blocked(), codex, Some(&starting()), true));
+        assert!(!dialog_at_start(
+            &blocked(),
+            codex,
+            Some(&starting()),
+            true,
+            true
+        ));
         for status in [Status::Idle, Status::Working, Status::Done, Status::Error] {
             assert!(
-                !dialog_at_start(&report(status), codex, Some(&starting()), false),
+                !dialog_at_start(&report(status), codex, Some(&starting()), false, true),
                 "{status:?}"
             );
         }
@@ -586,8 +623,17 @@ mod tests {
         let mut plain = starting();
         plain.mode = Mode::Plain;
         for flow in [Some(&blocked_flow), Some(&plain), None] {
-            assert!(!dialog_at_start(&blocked(), codex, flow, false), "{flow:?}");
+            assert!(
+                !dialog_at_start(&blocked(), codex, flow, false, true),
+                "{flow:?}"
+            );
         }
-        assert!(!dialog_at_start(&blocked(), None, Some(&starting()), false));
+        assert!(!dialog_at_start(
+            &blocked(),
+            None,
+            Some(&starting()),
+            false,
+            true
+        ));
     }
 }

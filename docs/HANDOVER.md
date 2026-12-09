@@ -298,8 +298,10 @@ Codex facts" list every source line). Decisions:
   then `...:id=startup/hooks` (`startup/update` too, openai/codex#64384); Codex 0.172 reports
   nothing on them, and neither sends the `?` query. saaio reads `id=startup/<dialog>` as
   `program_status::Startup`, kept apart from the pane's main report; a blocked one before the
-  first turn makes a working or waiting worker wait on it by name (`server/program_status.rs`
-  `dialog_at_start`), since the hooks review follows the trust dialog. Every other `id` (Claude
+  first turn makes a working worker, or one waiting on what the server recorded since its pane
+  opened (`PaneState::waits_at_start`), wait on it by name (`server/program_status.rs`
+  `dialog_at_start`), since the hooks review follows the trust dialog; a resumed worker waiting
+  on its own question keeps it. Every other `id` (Claude
   Code's per-task records) stays ignored. An `error` report right after working or blocked, while busy says
   a turn runs (any harness; Codex runs no hook on a failed turn), blocks the flow with
   `turn failed: <error.message of the rollout's newest task_complete>`, else `see its pane`, and

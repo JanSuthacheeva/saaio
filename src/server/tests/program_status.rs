@@ -317,6 +317,44 @@ fn a_startup_dialogs_own_record_before_a_codex_workers_first_turn_waits_at_once_
 }
 
 #[test]
+fn a_startup_dialog_of_a_resumed_worker_keeps_the_question_it_waits_on() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "asks", "codex-update");
+    let asked = "Which approach: A or B?";
+    store
+        .append(id, &LogEvent::new(2, EventKind::waiting(asked)))
+        .unwrap();
+    let script = dir.path().join("update-codex");
+    let shown = dir.path().join("shown");
+    warm_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf '\\033]7501;state=blocked:app=codex:kind=permission:id=startup/update\\033\\\\'\ntouch '{}'\nexec cat > /dev/null\n",
+            shown.display()
+        ),
+    );
+    let codex = Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::Codex),
+        resume: Some(vec![script.display().to_string()]),
+    };
+    let agents = BTreeMap::from([("codex-update".to_string(), codex)]);
+
+    fs::remove_file(&shown).unwrap();
+    let (paths, handle) = start_timed(dir.path(), agents, quick(), || 0);
+
+    wait_until("the update prompt never showed", || shown.exists());
+    thread::sleep(WATCH_EVERY * 4);
+
+    let update =
+        super::super::startup::dialog_question(Some("update"), Some(Need::Permission), None);
+    assert_eq!(waits_on(&store, id, &update), 0);
+    stop(&paths, handle);
+}
+
+#[test]
 fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
     let dir = TempDir::new().unwrap();
     let store = Store::at(dir.path().to_path_buf());
