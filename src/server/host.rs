@@ -110,6 +110,17 @@ impl Exit {
     }
 }
 
+impl Process {
+    /// Lets go of a process that exited, and of the input it never read.
+    fn end(self) {
+        let Process { master, input, .. } = self;
+        match master.as_raw_fd() {
+            Some(fd) => input.abandon(fd),
+            None => drop(input),
+        }
+    }
+}
+
 impl fmt::Debug for Process {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("Process")
@@ -259,12 +270,14 @@ impl Host {
         let Some(pane) = self.panes.get_mut(key) else {
             return;
         };
+        if let Some(process) = pane.process.take() {
+            process.end();
+        }
         if pane.closing {
             self.panes.remove(key);
             return;
         }
         pane.status = PaneStatus::Exited { code };
-        pane.process = None;
     }
 
     /// SIGHUP to the child's process group, SIGKILL after 3 s; the pane is gone once it exits.
@@ -636,6 +649,24 @@ mod tests {
             assert_eq!(pump(&mut host, &rx, Duration::from_secs(5)), Some(Some(23)));
             assert_eq!(host.output_tail(&key, 2, 20).as_deref(), Some("one\ntwo"));
             assert_eq!(host.output_tail(&PaneKey::Master, 2, 20), None);
+        });
+    }
+
+    #[test]
+    fn a_pane_that_exits_with_input_unread_leaves_no_writer_behind() {
+        in_time(|| {
+            threads::watch_here();
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("deaf"));
+            host.open(&spec(key, "stty raw -echo; sleep 1")).unwrap();
+
+            host.write(&key, &vec![b'y'; 1 << 20]).unwrap();
+
+            assert!(pump(&mut host, &rx, TEST_LIMIT / 2).is_some());
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
+            );
         });
     }
 

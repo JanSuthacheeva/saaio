@@ -183,6 +183,18 @@ test kills it, so the reader sees the pipe's end.
 - [x] Release the parked opener in `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time`
   and kill the `sleep` in `a_tool_whose_child_keeps_its_output_open_still_answers_in_time`
 - [x] Add this plan to CLAUDE.md's list of plans
+- [x] Found by CI on Linux after the first push: a pane that exits with input still queued
+  leaves its `pane <key> input` thread blocked forever (`server::tests::a_pane_that_prints_for_every_line_typed_never_stalls_the_server`).
+  On Linux a write to a pty master that waits for room is never woken once the slave side
+  closed: reopening the slave, a resize, `tcflush`, `tcsetattr`, closing the master or a signal
+  alone leave it blocked (tried in a Linux container); setting O_NONBLOCK on the master and then
+  interrupting the writer ends it with EAGAIN. portable-pty never hands out the master's fd and
+  `unsafe` is forbidden, so `PaneInput::abandon(master: RawFd)` (called by `Host::exited` through
+  `Process::end`, a closing pane included) drops what is queued, sets O_NONBLOCK with nix's
+  `fcntl` and interrupts the writer with SIGURG (a handler that does nothing, registered once)
+  until it ends, at most 1 s. Host test `a_pane_that_exits_with_input_unread_leaves_no_writer_behind`
+  fails on Linux without it. A production leak too: a long-running server kept the thread and
+  the pty. CHANGELOG line under Fixed.
 - [x] End-to-end: run the reproduction again (the instrumentation, then
   `target/debug/deps/saaio-<hash> --quiet`) and see `0 left`; run a test binary on the server
   tests, send it SIGTERM after its first servers stopped, and see it end

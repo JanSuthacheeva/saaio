@@ -28,6 +28,8 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- On Linux, a session that exited before it read everything typed into it no longer leaves a
+  thread and its pseudo-terminal open in `saaio server` until the server stops.
 - A Claude Code worker or master woken for news more than 8 times in a row without calling a tool,
   such as a master noting each flow that stopped, no longer stops being woken. Claude Code 2.1.333
   added that limit; saaio raises it to 100 ([agents.md](docs/agents.md#claude-code)).
