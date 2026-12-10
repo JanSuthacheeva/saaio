@@ -21,13 +21,26 @@ configure in the harness itself:
 | Harness | saaio supplies on each launch and resume | Configure separately |
 | --- | --- | --- |
 | Codex | Eight reporting hooks and trust for those exact hooks through `-c`, plus trust for the worker's worktree once you [trusted](repository.md#trust) the repository, and no update check at startup. The worker also receives instructions for talking to the master and reading workflow skills only when it begins them. | Approval handling, command rules, sandbox network access, and reasoning effort. |
-| Claude Code | Reporting and wait hooks in a `--settings` JSON argument, plus worker instructions through `--append-system-prompt`. | Permission mode and allow rules. |
+| Claude Code | Reporting and wait hooks in a `--settings` JSON argument, plus worker instructions through `--append-system-prompt`. A worker and the master run with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100`, and a resumed one gets `--system-prompt-snapshot off` (see below). | Permission mode and allow rules. |
 
 saaio does not edit `~/.codex` or `~/.claude`. The Codex trust passed by saaio covers its own hooks
 and, in a trusted repository, the worker's worktree. Other hooks still follow Codex's normal trust
 review. What the hooks report is described in [Flows](flows.md#how-a-worker-reports).
 
 ## Claude Code
+
+saaio wakes a worker or the master for news through a background hook. Since Claude Code 2.1.333
+such a hook wakes a session at most 8 times in a row unless the session calls a tool in between, so
+a master that only says "noted" to each stopped flow would stop hearing of them. saaio raises that
+limit to 100 through `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`. Past it, Claude Code keeps the news for your
+next message.
+
+Claude Code also keeps the system prompt a conversation started with when it resumes, so a resumed
+worker would still target its first base branch and a resumed master would miss your edits to
+`master.md`. A resumed worker or master therefore gets `--system-prompt-snapshot off`, which makes it
+read the instructions saaio passes at this launch. Claude Code before 2.1.257 does not know the flag
+and would refuse to start with it, so saaio reads the version of `claude` first and leaves the flag
+out for an older one, or for an agent program with another name.
 
 For fewer routine prompts, use the `auto` permission mode where it is available. Otherwise, use
 `acceptEdits` with narrow allow rules for the commands your workers run again and again. Set the

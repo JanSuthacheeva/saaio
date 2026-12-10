@@ -1,0 +1,12 @@
+{
+ "session_id": "7f3c0000-0000-4000-8000-000000000000",
+ "transcript_path": "/home/dev/.claude/projects/-repo/7f3c.jsonl",
+ "cwd": "/repo",
+ "prompt_id": "223b0000-0000-4000-8000-000000000000",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "StopFailure",
+ "error": "server_error",
+ "last_assistant_message": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:18529)."
+}

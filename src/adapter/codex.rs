@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::{created_merge_request, simple_commands, tool_call};
-use crate::adapter::{Adapter, Approver, LineMatch, Turn, cut};
+use crate::adapter::{Adapter, Approver, INTERRUPTED, LineMatch, Turn, cut};
 use crate::event::EventKind;
 use crate::id::SessionId;
 use crate::workflow::Phase;
@@ -210,7 +210,7 @@ pub fn translate(payload: &Value, workflow: &Workflow, approver: Approver) -> Ve
             kinds.push(turn_end(answer));
         }
         "Interrupt" => kinds.push(EventKind::Idle {
-            note: "interrupted".to_string(),
+            note: INTERRUPTED.to_string(),
         }),
         _ => {}
     }

@@ -419,17 +419,19 @@ With `adapter = "claude-code"`, saaio passes its hooks with `--settings`:
 | a permission prompt | `waiting permission: Bash(rm -rf build)` |
 | a tool finishing | `working`. A file the main agent changed with Edit, Write, MultiEdit or NotebookEdit, which can take the flow [back to implement](#going-back-to-implement). Task counts and blocks from a plan-progress tool (`mcp__plan-progress__report`), when the worker has one. A merge request printed by `gh pr create` or `glab mr create`, when it belongs to a remote of the worktree (origin, or a fork's upstream). |
 | the end of a turn | `waiting <the question>` when the last line asks one, else `delegated <their descriptions>` while background subagents still run, else `idle <the last sentence>`. A background shell or monitor (a dev server, an Artifact watch) does not keep the turn open: it may never finish. The closing message, up to 4000 characters, becomes the flow's `answer`. |
-| Esc during a turn | `idle interrupted` |
-| a turn that failed | `blocked turn failed: see its pane` |
+| Esc during a turn, also beside running background agents | `idle interrupted` |
+| a turn that failed on an API error | `blocked turn failed: <error>: <Claude Code's message>`, such as `turn failed: rate_limit: API Error: ...` or `turn failed: authentication_failed: ...` |
 | a dialog before the first turn, such as the folder-trust question | `waiting`, saying what it needs and the dialog's message |
 | no first turn 30 seconds after launch, such as an unknown first command | `waiting no turn began after launch: see its pane`, with the pane's last lines |
 | `/exit` | `ended` |
 
-Claude Code runs no hook on Esc. saaio answers its terminal's status query, so Claude Code 2.1.295
-and later report in their pane's output where they stand (OSC 7501); a report going from working
-to idle while a turn runs is an Esc, and one going from working to error is a turn that failed.
-Only those reports are used, and the hooks stay the record: a background task Claude Code reports
-as working after its turn's end changes nothing.
+An Esc runs Claude Code's `Interrupt` hook, new in 2.1.335; an older Claude Code ignores it with
+one warning and records no Esc, so the flow shows `working` until its next prompt. A turn that ends
+on an API error runs `StopFailure` instead of `Stop`; its error type tells a rate limit, which
+passes, from a broken sign-in or an unknown model, which needs you. saaio also answers its
+terminal's status query, so Claude Code 2.1.295 and later report in their pane's output where they
+stand (OSC 7501); saaio reads them only for a dialog before the first turn, and the hooks stay the
+record.
 
 A turn that ends while its background subagents run stays `delegated`, and the master is not
 woken. When a subagent finishes, Claude Code hands its result back to the worker as a new turn,
@@ -459,6 +461,7 @@ With `adapter = "codex"`, the hooks, their per-launch trust state and the worker
 | Esc | `idle interrupted` |
 | a turn that failed, a rate limit included | `blocked turn failed: <Codex's error>` |
 | a dialog before the first turn | `waiting`, saying what it needs (a permission, a question or a sign-in) and its message |
+| a startup dialog: the folder trust dialog, the hooks review or the update prompt (Codex 0.174 and later) | `waiting the hooks review holds this worker: answer it in its pane`, naming the dialog |
 | no first turn 30 seconds after launch, such as at its login screen, which sends no report | as for Claude Code |
 
 Codex runs no hook when a turn fails. Codex 0.172 and later report in their pane's output where

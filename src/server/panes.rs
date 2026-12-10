@@ -3,15 +3,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use semver::Version;
 
 use super::host::HostEvent;
-use super::master::{Instructions, Start};
-use super::reconcile::{self, Wanted};
+use super::master::{Harness, Instructions, Start};
+use super::reconcile::{self, Facts, Wanted};
 use super::{ConnId, Event, Server};
 use crate::adapter::Adapter;
+use crate::config::Agent;
 use crate::event::{Event as LogEvent, EventKind};
 use crate::fold;
 use crate::id::{FlowId, SessionId};
@@ -21,9 +23,15 @@ use crate::launch::worktree;
 use crate::proto::{PaneKey, PaneStatus, ServerMsg};
 use crate::server_log;
 use crate::store::{Busy, Waiter};
+use crate::system;
 use crate::threads;
 use crate::view::{FlowView, Workspace};
 use crate::workspace::git;
+
+/// Claude Code's program, the only one the server asks for its version.
+const CLAUDE: &str = "claude";
+/// How long the server waits for an agent's `--version`.
+const VERSION_WAIT: Duration = Duration::from_secs(1);
 
 impl Server {
     /// Whether the person trusts the repository of a flow's workspace, so Codex may trust it too.
@@ -37,6 +45,35 @@ impl Server {
     /// adapter resumes as it always did.
     fn conversation(&self, adapter: Option<Adapter>, session: SessionId) -> bool {
         adapter.is_none_or(|adapter| adapter.conversation(&self.claude_home, session))
+    }
+
+    /// The version of a Claude Code agent's program, so a resume passes only flags it knows: the
+    /// server's start probe for `claude`, else `--version` of a program whose file is named
+    /// `claude`, read once within 1 s and kept for the server's life; a wrapper of another name is
+    /// never run for it. None for any other adapter or program, or when the probe failed, which is
+    /// logged once.
+    fn agent_version(&self, agent: &Agent) -> Option<Version> {
+        if agent.adapter != Some(Adapter::ClaudeCode) {
+            return None;
+        }
+        let program = agent.command.first()?;
+        self.versions.of(program, || {
+            if Path::new(program).file_name()? != CLAUDE {
+                return None;
+            }
+            let probe = system::version(program, Instant::now() + VERSION_WAIT);
+            let version = system::semver(&probe);
+            if version.is_none() {
+                server_log::write(
+                    (self.clock)(),
+                    &format!(
+                        "could not read {program}'s version ({}), so this resume keeps its first instructions",
+                        probe.text()
+                    ),
+                );
+            }
+            version
+        })
     }
 
     /// Re-folds when the store changed, reconciles, sends Board and Panes to the attached UI.
@@ -68,8 +105,11 @@ impl Server {
             &self.known,
             &self.config,
             &self.env,
-            &|space| self.trusts(space),
-            &|adapter, session| self.conversation(adapter, session),
+            &Facts {
+                trusted: &|space| self.trusts(space),
+                conversation: &|adapter, session| self.conversation(adapter, session),
+                version: &|agent| self.agent_version(agent),
+            },
         );
         let panes_change = wanted != Wanted::default();
         self.apply(wanted);
@@ -142,9 +182,17 @@ impl Server {
         let session = self.store.master_session();
         let kept =
             assumed || self.conversation(agent.adapter, session.unwrap_or(self.record.session));
+        let version = (start == Start::Resume)
+            .then(|| self.agent_version(agent))
+            .flatten();
+        let harness = Harness {
+            session,
+            conversation: kept,
+            version: version.as_ref(),
+        };
         match self
             .record
-            .spec(start, agent, &self.env, &instructions, session, kept)
+            .spec(start, agent, &self.env, &instructions, harness)
         {
             Some(spec) => {
                 let (resumes, unresumed) = (spec.resumes, spec.unresumed);
@@ -201,6 +249,7 @@ impl Server {
         pane.line_at = None;
         pane.status = None;
         pane.began = false;
+        pane.waits_at_start = false;
         Ok(())
     }
 
@@ -304,7 +353,12 @@ impl Server {
             return;
         };
         let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
-        match pane::worker_spec(&flow, agent, &self.env, self.trusts(space), kept) {
+        let version = space
+            .window
+            .as_ref()
+            .and_then(|_| self.agent_version(agent));
+        let trusted = self.trusts(space);
+        match pane::worker_spec(&flow, agent, &self.env, trusted, kept, version.as_ref()) {
             Some(spec) => self.open_worker(spec),
             None => self.host.fail(key, reconcile::unopenable(name)),
         }
@@ -346,7 +400,7 @@ impl Server {
             .agent(Some(&space.agent))
             .and_then(|(_, agent)| {
                 let kept = self.conversation(agent.adapter, pane::resume_session(&flow));
-                pane::worker_spec(&flow, agent, &self.env, trusted, kept)
+                pane::worker_spec(&flow, agent, &self.env, trusted, kept, None)
             });
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
@@ -382,7 +436,10 @@ impl Server {
         let spec = self
             .config
             .agent(Some(&space.agent))
-            .and_then(|(_, agent)| pane::worker_spec(&flow, agent, &self.env, trusted, true));
+            .and_then(|(_, agent)| {
+                let version = self.agent_version(agent);
+                pane::worker_spec(&flow, agent, &self.env, trusted, true, version.as_ref())
+            });
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
         {

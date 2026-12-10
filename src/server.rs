@@ -20,6 +20,7 @@ mod program_status;
 mod startup;
 mod timing;
 mod typing;
+mod versions;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -64,6 +65,7 @@ use master::MasterRecord;
 use pane_state::PaneState;
 use panes::forward_host_events;
 use pause_watch::PauseWatch;
+use versions::Versions;
 use watch::StoreWatch;
 
 pub use timing::Timing;
@@ -158,6 +160,8 @@ struct Server {
     sent_board: Option<Board>,
     sent_master: Option<ServerMsg>,
     known: HashSet<FlowId>,
+    /// Each agent program's version the start probe or a Claude Code pane's resume read.
+    versions: Versions,
     refreshed_at: Instant,
     config: Config,
     /// config.toml, looked at before every refresh.
@@ -228,6 +232,8 @@ pub fn run(
     // Before the bind: a client may signal the server as soon as it can connect.
     let (events, inbox) = mpsc::channel();
     let signals = stop_on_signals(events.clone())?;
+    // Before the bind too: once a client can connect, server.log may already be gone.
+    let log = Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log));
     let listener = bind(&paths.socket)?;
     server_log::write(clock(), &started(system));
     write_defaults(paths, clock);
@@ -245,6 +251,7 @@ pub fn run(
         sent_board: None,
         sent_master: None,
         known: HashSet::new(),
+        versions: Versions::seeded(&system.tools),
         refreshed_at: Instant::now(),
         config,
         configs,
@@ -266,7 +273,7 @@ pub fn run(
         pauses: PauseWatch::default(),
         trust: paths.trust.clone(),
         claude_home: paths.claude_home.clone(),
-        log: Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log)),
+        log,
     };
     server.open_master(start);
     server.refresh();
@@ -345,6 +352,9 @@ impl Server {
                 let fed = self.host.feed(&key, &bytes);
                 for status in fed.statuses {
                     self.program_status(&key, status);
+                }
+                for startup in fed.startups {
+                    self.startup_dialog(&key, startup);
                 }
                 if key == self.focus {
                     self.dirty = true;

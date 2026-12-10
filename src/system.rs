@@ -7,6 +7,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use semver::Version;
+
 use crate::threads;
 
 /// The tools whose versions a report names.
@@ -97,6 +99,15 @@ pub(crate) fn version(program: impl AsRef<OsStr>, deadline: Instant) -> Probe {
     match run(program, &["--version"], deadline) {
         Probe::Version(line) => Probe::Version(version_of(&line)),
         other => other,
+    }
+}
+
+/// A probe's version as semver, from its first word: `2.1.340` of `2.1.340 (Claude Code)`; None
+/// for a probe that failed or a version that does not read.
+pub(crate) fn semver(probe: &Probe) -> Option<Version> {
+    match probe {
+        Probe::Version(text) => Version::parse(text.split_whitespace().next()?).ok(),
+        Probe::Missing | Probe::Failed(_) => None,
     }
 }
 
@@ -222,6 +233,23 @@ mod tests {
         );
         assert_eq!(version_of("glab 1.80.4 (f4b518e9)"), "1.80.4 (f4b518e9)");
         assert_eq!(version_of("development build"), "development build");
+    }
+
+    #[test]
+    fn reads_a_probes_version_as_semver() {
+        let probe = |text: &str| Probe::Version(text.to_string());
+
+        assert_eq!(
+            semver(&probe("2.1.340 (Claude Code)")),
+            Some(Version::new(2, 1, 340))
+        );
+        assert_eq!(semver(&probe("2.1")), None);
+        assert_eq!(semver(&probe("")), None);
+        assert_eq!(semver(&Probe::Missing), None);
+        assert_eq!(
+            semver(&Probe::Failed("no answer in time".to_string())),
+            None
+        );
     }
 
     #[test]

@@ -23,9 +23,21 @@ All notable changes to saaio are listed here. The format follows
   `setup` ([json.md](docs/json.md#setup)). The worker and the master are told, with the path of the
   whole output.
 - A failed script's reason is the last line it printed on stdout or stderr, no longer stderr first.
+- A worker held by a dialog at its start waits with `... holds this worker`, no longer `... holds
+  the first turn`, which was wrong for a resumed worker.
 
 ### Fixed
 
+- A Claude Code worker or master woken for news more than 8 times in a row without calling a tool,
+  such as a master noting each flow that stopped, no longer stops being woken. Claude Code 2.1.333
+  added that limit; saaio raises it to 100 ([agents.md](docs/agents.md#claude-code)).
+- A resumed Claude Code worker or master follows the instructions saaio gives it at this launch:
+  a stacked worker whose base merged targets its new base, and the master reads your latest
+  `master.md`. Before, Claude Code kept the instructions of the session's first launch. Needs
+  Claude Code 2.1.257 or later ([agents.md](docs/agents.md#claude-code)).
+- A Codex 0.174 worker held by one of Codex's startup dialogs, the folder trust dialog, the hooks
+  review or the update prompt, turns `waiting` at once with the dialog's name, such as `the hooks
+  review holds this worker`, instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
 - On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
   `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
@@ -46,15 +58,16 @@ All notable changes to saaio are listed here. The format follows
   ([ui.md](docs/ui.md#after-a-crash-or-a-reboot)).
 - `saaio remove` or `saaio clear` within a few seconds of a worker reopening no longer opens
   the worker again and reports its pane as `timed out`.
-- Esc in a Claude Code worker or master ends its turn in saaio too: the spinner stops, the flow
-  shows `idle interrupted`, lines queued with `saaio send --type` are typed and `waits turn`
-  clears. saaio answers Claude Code's status query and reads its reports (OSC 7501), which
-  Claude Code 2.1.295 and later send ([flows.md](docs/flows.md#claude-code)).
+- Esc in a Claude Code worker or master ends its turn in saaio too, also while background agents
+  run: the spinner stops, the flow shows `idle interrupted`, lines queued with
+  `saaio send --type` are typed and `waits turn` clears. It needs Claude Code 2.1.335 or later,
+  which runs a hook on Esc ([flows.md](docs/flows.md#claude-code)).
 - A Codex worker whose turn fails, on a rate limit, an unsupported model or a lost connection, is
   `blocked` with Codex's error instead of staying `working`, and saaio types the master's news
-  into it again. A Claude Code turn that fails is blocked too. A dialog before a Codex worker's
-  first turn makes it `waiting` at once instead of after 30 seconds. Both need Codex 0.172 or
-  later, or Claude Code 2.1.295 or later ([flows.md](docs/flows.md#codex)).
+  into it again; this needs Codex 0.172 or later. A Claude Code worker or master whose turn fails
+  on an API error is blocked too, with the error's type and message, so a rate limit, which
+  passes, reads apart from a broken sign-in. A dialog before a Codex worker's first turn makes it
+  `waiting` at once instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
 - A Claude Code worker stuck before its first turn, on an unknown first command, the
   folder-trust question or a login, turns `waiting` with what its pane shows and wakes the master,
   instead of showing `working` forever: at once for the trust question, else 30 seconds after

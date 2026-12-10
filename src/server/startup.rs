@@ -22,6 +22,8 @@ pub(super) const STALLED_START: &str = "no turn began after launch: see its pane
 const STALL_LINES: usize = 12;
 /// How many characters of a stalled pane's rows its question quotes at most.
 const STALL_CHARS: usize = 800;
+/// How many characters of a startup dialog's name a question names at most.
+const DIALOG_CHARS: usize = 40;
 
 impl Server {
     /// Blocks a flow whose worker process ended while the flow still says working or delegated.
@@ -121,8 +123,9 @@ impl Server {
             let tail = self.host.output_tail(&key, STALL_LINES, STALL_CHARS);
             let question = stall_question(tail.as_deref());
             let event = LogEvent::new((self.clock)(), EventKind::waiting(question));
-            if let Err(error) = self.store.append(id, &event) {
-                server_log::write((self.clock)(), &format!("{error:#}"));
+            match self.store.append(id, &event) {
+                Ok(()) => self.pane_mut(&key).waits_at_start = true,
+                Err(error) => server_log::write((self.clock)(), &format!("{error:#}")),
             }
         }
     }
@@ -136,20 +139,38 @@ fn stall_question(tail: Option<&str>) -> String {
     }
 }
 
-/// The question a dialog before the first turn waits on, by what it needs, with the message its
-/// report gave in brackets.
-pub(super) fn dialog_question(need: Option<Need>, message: Option<&str>) -> String {
-    let (dialog, action) = match need {
-        Some(Need::Permission) => ("a permission dialog", "answer it"),
-        Some(Need::Question) => ("a question", "answer it"),
-        Some(Need::Auth) => ("a sign-in", "sign in"),
-        None => ("a dialog", "answer it"),
+/// The question a dialog before the first turn waits on: the startup dialog by its name, else by
+/// what it needs, with the message its report gave in brackets.
+pub(super) fn dialog_question(
+    dialog: Option<&str>,
+    need: Option<Need>,
+    message: Option<&str>,
+) -> String {
+    let action = match need {
+        Some(Need::Auth) => "sign in",
+        _ => "answer it",
+    };
+    let dialog = match dialog {
+        Some("trust") => "the folder trust dialog".to_string(),
+        Some("hooks") => "the hooks review".to_string(),
+        Some("update") => "the update prompt".to_string(),
+        Some(name) => {
+            let name: String = name.chars().take(DIALOG_CHARS).collect();
+            format!("the {name} dialog")
+        }
+        None => match need {
+            Some(Need::Permission) => "a permission dialog",
+            Some(Need::Question) => "a question",
+            Some(Need::Auth) => "a sign-in",
+            None => "a dialog",
+        }
+        .to_string(),
     };
     match message {
         Some(message) if !message.is_empty() => {
-            format!("{dialog} holds the first turn ({message}): {action} in its pane")
+            format!("{dialog} holds this worker ({message}): {action} in its pane")
         }
-        _ => format!("{dialog} holds the first turn: {action} in its pane"),
+        _ => format!("{dialog} holds this worker: {action} in its pane"),
     }
 }
 
@@ -311,32 +332,60 @@ mod tests {
     #[test]
     fn a_dialog_before_the_first_turn_says_what_it_needs() {
         assert_eq!(
-            dialog_question(Some(Need::Permission), None),
-            "a permission dialog holds the first turn: answer it in its pane"
+            dialog_question(None, Some(Need::Permission), None),
+            "a permission dialog holds this worker: answer it in its pane"
         );
         assert_eq!(
-            dialog_question(Some(Need::Question), None),
-            "a question holds the first turn: answer it in its pane"
+            dialog_question(None, Some(Need::Question), None),
+            "a question holds this worker: answer it in its pane"
         );
         assert_eq!(
-            dialog_question(Some(Need::Auth), None),
-            "a sign-in holds the first turn: sign in in its pane"
+            dialog_question(None, Some(Need::Auth), None),
+            "a sign-in holds this worker: sign in in its pane"
         );
         assert_eq!(
-            dialog_question(None, Some("")),
-            "a dialog holds the first turn: answer it in its pane"
+            dialog_question(None, None, Some("")),
+            "a dialog holds this worker: answer it in its pane"
         );
     }
 
     #[test]
     fn a_dialog_names_the_message_its_report_gave() {
         assert_eq!(
-            dialog_question(Some(Need::Permission), Some("trust this folder")),
-            "a permission dialog holds the first turn (trust this folder): answer it in its pane"
+            dialog_question(None, Some(Need::Permission), Some("trust this folder")),
+            "a permission dialog holds this worker (trust this folder): answer it in its pane"
         );
         assert_eq!(
-            dialog_question(Some(Need::Auth), Some("log in to Codex")),
-            "a sign-in holds the first turn (log in to Codex): sign in in its pane"
+            dialog_question(None, Some(Need::Auth), Some("log in to Codex")),
+            "a sign-in holds this worker (log in to Codex): sign in in its pane"
+        );
+    }
+
+    #[test]
+    fn a_startup_dialog_is_named() {
+        let permission = Some(Need::Permission);
+        assert_eq!(
+            dialog_question(Some("trust"), permission, None),
+            "the folder trust dialog holds this worker: answer it in its pane"
+        );
+        assert_eq!(
+            dialog_question(Some("hooks"), permission, None),
+            "the hooks review holds this worker: answer it in its pane"
+        );
+        assert_eq!(
+            dialog_question(Some("update"), None, None),
+            "the update prompt holds this worker: answer it in its pane"
+        );
+        assert_eq!(
+            dialog_question(Some("sign-in"), Some(Need::Auth), Some("log in")),
+            "the sign-in dialog holds this worker (log in): sign in in its pane"
+        );
+        assert_eq!(
+            dialog_question(Some(&"x".repeat(100)), None, None),
+            format!(
+                "the {} dialog holds this worker: answer it in its pane",
+                "x".repeat(DIALOG_CHARS)
+            )
         );
     }
 }

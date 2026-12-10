@@ -11,7 +11,7 @@ use crate::binaries::Binary;
 use crate::event::{Choice, Event, EventKind, Mode, Question, ServiceStatus};
 use crate::fold;
 use crate::id::{FlowId, SessionId};
-use crate::program_status::{Need, Report, Status};
+use crate::program_status::{Need, Report, Sequence, Startup, Status};
 use crate::proto::{
     Cell, ClientMsg, Color, Flags, Frame, Modes, Mouse, PaneInfo, PaneKey, PaneStatus, Peer, Role,
     ServerMsg, Size,
@@ -68,6 +68,16 @@ pub fn report() -> impl Strategy<Value = Report> {
         need: need.filter(|_| status == Status::Blocked),
         message,
     })
+}
+
+/// A record a program may send: the main record's report, or a startup dialog's report or
+/// clear.
+pub fn record() -> impl Strategy<Value = Sequence> {
+    prop_oneof![
+        report().prop_map(|report| Sequence::Status(Some(report))),
+        ("[a-z][a-z-]{0,11}", prop::option::of(report()))
+            .prop_map(|(dialog, report)| Sequence::Startup(Startup { dialog, report })),
+    ]
 }
 
 /// A valid phase name.

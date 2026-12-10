@@ -133,7 +133,8 @@ Claude Code hooks (2.1.300, recorded):
 - OSC 7501 reports stay `state=working` from a turn's end while any background task runs (each
   task with its own `id=...:title=...` report and a `state=clear` at its end) and go to
   `state=done`, never `idle`, once all ended (2.1.339), so a busy session beside running subagents
-  never looks like an Esc to `server/program_status.rs`.
+  never looked like an Esc to the status report rule `server/program_status.rs` had until
+  2026-12-09.
 - Codex's `Stop` names no running agents (fixture `codex/stop.json`); `spawn_agent` returns at once
   and `wait_agent` waits. Whether a Codex turn can end beside running agents and resume on its own
   is not verified, so a Codex worker's turn always ends at its `Stop`.
@@ -142,6 +143,21 @@ Claude Code hooks (2.1.300, recorded):
   it woke an idle session at its prompt and is armed again at each turn end; on `SessionStart`
   it woke a fresh session that had no prompt yet. Its `timeout` (seconds) also bounds a
   background hook. `flow wait` is built on this.
+- Since 2.1.333 asyncRewake wakes stop after 8 in a row; only a tool call resets the count. Then
+  Claude Code shows "background hooks hit their wake limit" and holds the hook's output for the
+  next prompt. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` sets the limit (probed on 2.1.340: 8 wakes, then
+  the notice; 28 wakes and no notice with a large cap). Workers and the master run with 100
+  (`claude_code::WAKE_CAP`): finite, since `saaio wait` also exits 2 on a usage error, which would
+  wake a session forever after a downgrade.
+- The system prompt, `--append-system-prompt` included, is recorded on a conversation's first
+  request and reused on `--resume` until a compaction (probed on 2.1.340: a resume with a new
+  codeword in `--append-system-prompt` answered the old one). `--system-prompt-snapshot off`
+  (since 2.1.257) uses the launch's own prompt; prompt caching still works with it. There is no
+  setting or environment variable for it. Before 2.1.265 any system prompt flag turned recording
+  off by itself. A resumed worker or master gets the flag when the server knows its Claude Code
+  is 2.1.257 or later.
+- An unknown flag ends Claude Code at once (`error: unknown option '--x'`, exit 1), so a flag newer
+  than the installed version must be gated on `claude --version`.
 - `claude/channel` MCP servers can push messages into a session, but 2.1.300 offers one only
   from an approved allowlist or with a development flag, and Team/Enterprise accounts have them
   off by default: not a base for flow.
@@ -291,8 +307,20 @@ Codex facts" list every source line). Decisions:
   before it appends. Its first UserPromptSubmit puts it back to working. A `blocked` OSC 7501
   report before that (Codex 0.172; Claude Code 2.1.332 for its folder-trust question, `msg="trust
   this folder"`) makes it waiting at once with what the dialog needs and its message
-  (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it. An `error` report right after working or blocked, while busy says
-  a turn runs (any harness; Codex runs no hook on a failed turn), blocks the flow with
+  (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it.
+  Codex 0.174 reports its startup dialogs only in child records of their own, the main record
+  silent meanwhile (recorded, `program_status/fixtures/codex-0.174-startup.raw`):
+  `state=blocked:app=codex:kind=permission:id=startup/trust`, `state=clear:id=startup/trust`,
+  then `...:id=startup/hooks` (`startup/update` too, openai/codex#64384); Codex 0.172 reports
+  nothing on them, and neither sends the `?` query. saaio reads `id=startup/<dialog>` as
+  `program_status::Startup`, kept apart from the pane's main report; a blocked one before the
+  first turn makes a working worker, or one waiting on what the server recorded since its pane
+  opened (`PaneState::waits_at_start`), wait on it by name (`server/program_status.rs`
+  `dialog_at_start`), since the hooks review follows the trust dialog; a resumed worker waiting
+  on its own question keeps it. Every other `id` (Claude
+  Code's per-task records) stays ignored. An `error` report right after working or blocked,
+  while busy says a turn runs (only a harness that runs no hook on a failed turn,
+  `Adapter::hooks_failed_turn`: Codex), blocks the flow with
   `turn failed: <error.message of the rollout's newest task_complete>`, else `see its pane`, and
   sets busy idle.
 - Codex picks its own session id: a `session` event (`FlowView.session`, `PROTOCOL_VERSION` 4)
@@ -339,8 +367,8 @@ See `.claude/plans/plan-flow-master-indicator.md`. Decisions:
   no phase, so phase_colors does not tint it), lit a moment on a change; the rail's 0 the same.
   Rejected: folding the master as a pseudo-flow (it would show in the Board, `--json` and status)
   and keeping "seen" in the server.
-- Claude Code runs no hook on an Esc interrupt; its OSC 7501 status report (idle right after
-  working while `master.busy` says turn) sets `master.turn` idle, as Codex's Interrupt hook does.
+- An Esc in the master runs Claude Code's Interrupt hook (2.1.335), which sets `master.turn` idle,
+  as Codex's Interrupt hook does; a StopFailure sets it blocked.
 
 ## Typing into a worker (built 2026-10-17)
 
@@ -374,10 +402,16 @@ the pane (payloads in `src/adapter/fixtures/*/pre_compact.json`, `post_compact.j
 - Both run `/compact` from a bracketed paste and `\r`.
 - PreCompact begins a turn and PostCompact leaves the session idle (`Turn::Idle`, as an Esc in
   Codex). Codex runs no Stop after a compaction, so its hook hands no news over there.
-- Claude Code runs no hook on an Esc. The server reads its OSC 7501 status report instead
-  (`server/program_status.rs`): idle right after working or blocked, while the busy file says
-  turn, appends `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks
-  the session idle, so typed lines follow. Codex's saaio hook trust is passed on each launch and resume.
+- Claude Code 2.1.340 runs an asyncRewake hook on `Interrupt` but ignores its exit 2, while one on
+  `StopFailure` wakes the session, as one on `SessionStart` still does after an Esc. So the waiter
+  is armed on SessionStart, Stop and StopFailure, never on Interrupt: a waiter started there would
+  take over from the one that wakes it (2026-12-09).
+- An Esc runs Claude Code's `Interrupt` hook (2.1.335+), which appends
+  `Idle { note: "interrupted" }`, the event Codex's Interrupt hook writes, and marks the session
+  idle, so typed lines follow. Until 2026-12-09 the server read it from the OSC 7501 status report
+  instead (idle right after working while busy said turn), which missed an Esc beside running
+  background agents: the report stays working while they run. Codex's saaio hook trust is passed
+  on each launch and resume.
 - A worker pane that reaches no first turn in 30 seconds is shown as waiting with its screen; the
   user can answer its dialog in the pane. After the first prompt, its hooks return the flow to
   working.
@@ -395,7 +429,8 @@ ancestors and sleeps 170 s (past the 150 s saaio used before):
 - Claude Code waits quietly: the Bash call stays pending and runs once the hook exits.
 - An Esc in Claude Code while the hook waits interrupts the call and kills the hook, and no hook
   says so, so nothing follows the flow's `turn-waiting`. The next prompt's `prompted` event clears
-  it, or the interrupted Idle the server appends from the pane's status report (2026-11-25).
+  it, or the interrupted Idle of the Interrupt hook (2.1.335; the pane's status report until
+  2026-12-09).
 - Codex does not look patient. Its shell calls are code-mode `exec` scripts, which yield after
   about 30 s with "Script running with cell ID n" and no output. The model then polled with
   `wait`, issued the same command twice more (each a new hook waiting beside the first) and, after
