@@ -23,6 +23,8 @@ All notable changes to saaio are listed here. The format follows
   `setup` ([json.md](docs/json.md#setup)). The worker and the master are told, with the path of the
   whole output.
 - A failed script's reason is the last line it printed on stdout or stderr, no longer stderr first.
+- A worker held by a dialog at its start waits with `... holds this worker`, no longer `... holds
+  the first turn`, which was wrong for a resumed worker.
 
 ### Fixed
 

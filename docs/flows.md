@@ -459,7 +459,7 @@ With `adapter = "codex"`, the hooks, their per-launch trust state and the worker
 | Esc | `idle interrupted` |
 | a turn that failed, a rate limit included | `blocked turn failed: <Codex's error>` |
 | a dialog before the first turn | `waiting`, saying what it needs (a permission, a question or a sign-in) and its message |
-| a startup dialog: the folder trust dialog, the hooks review or the update prompt (Codex 0.174 and later) | `waiting the hooks review holds the first turn: answer it in its pane`, naming the dialog |
+| a startup dialog: the folder trust dialog, the hooks review or the update prompt (Codex 0.174 and later) | `waiting the hooks review holds this worker: answer it in its pane`, naming the dialog |
 | no first turn 30 seconds after launch, such as at its login screen, which sends no report | as for Claude Code |
 
 Codex runs no hook when a turn fails. Codex 0.172 and later report in their pane's output where

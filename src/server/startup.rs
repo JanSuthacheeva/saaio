@@ -168,9 +168,9 @@ pub(super) fn dialog_question(
     };
     match message {
         Some(message) if !message.is_empty() => {
-            format!("{dialog} holds the first turn ({message}): {action} in its pane")
+            format!("{dialog} holds this worker ({message}): {action} in its pane")
         }
-        _ => format!("{dialog} holds the first turn: {action} in its pane"),
+        _ => format!("{dialog} holds this worker: {action} in its pane"),
     }
 }
 
@@ -333,19 +333,19 @@ mod tests {
     fn a_dialog_before_the_first_turn_says_what_it_needs() {
         assert_eq!(
             dialog_question(None, Some(Need::Permission), None),
-            "a permission dialog holds the first turn: answer it in its pane"
+            "a permission dialog holds this worker: answer it in its pane"
         );
         assert_eq!(
             dialog_question(None, Some(Need::Question), None),
-            "a question holds the first turn: answer it in its pane"
+            "a question holds this worker: answer it in its pane"
         );
         assert_eq!(
             dialog_question(None, Some(Need::Auth), None),
-            "a sign-in holds the first turn: sign in in its pane"
+            "a sign-in holds this worker: sign in in its pane"
         );
         assert_eq!(
             dialog_question(None, None, Some("")),
-            "a dialog holds the first turn: answer it in its pane"
+            "a dialog holds this worker: answer it in its pane"
         );
     }
 
@@ -353,11 +353,11 @@ mod tests {
     fn a_dialog_names_the_message_its_report_gave() {
         assert_eq!(
             dialog_question(None, Some(Need::Permission), Some("trust this folder")),
-            "a permission dialog holds the first turn (trust this folder): answer it in its pane"
+            "a permission dialog holds this worker (trust this folder): answer it in its pane"
         );
         assert_eq!(
             dialog_question(None, Some(Need::Auth), Some("log in to Codex")),
-            "a sign-in holds the first turn (log in to Codex): sign in in its pane"
+            "a sign-in holds this worker (log in to Codex): sign in in its pane"
         );
     }
 
@@ -366,24 +366,24 @@ mod tests {
         let permission = Some(Need::Permission);
         assert_eq!(
             dialog_question(Some("trust"), permission, None),
-            "the folder trust dialog holds the first turn: answer it in its pane"
+            "the folder trust dialog holds this worker: answer it in its pane"
         );
         assert_eq!(
             dialog_question(Some("hooks"), permission, None),
-            "the hooks review holds the first turn: answer it in its pane"
+            "the hooks review holds this worker: answer it in its pane"
         );
         assert_eq!(
             dialog_question(Some("update"), None, None),
-            "the update prompt holds the first turn: answer it in its pane"
+            "the update prompt holds this worker: answer it in its pane"
         );
         assert_eq!(
             dialog_question(Some("sign-in"), Some(Need::Auth), Some("log in")),
-            "the sign-in dialog holds the first turn (log in): sign in in its pane"
+            "the sign-in dialog holds this worker (log in): sign in in its pane"
         );
         assert_eq!(
             dialog_question(Some(&"x".repeat(100)), None, None),
             format!(
-                "the {} dialog holds the first turn: answer it in its pane",
+                "the {} dialog holds this worker: answer it in its pane",
                 "x".repeat(DIALOG_CHARS)
             )
         );

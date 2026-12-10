@@ -149,7 +149,7 @@ a Codex that reports nothing (0.172) still gets the stall guess.
 ## Open questions
 
 1. The question text is stored in the flow's log and shown in the UI and `saaio status`:
-   `the hooks review holds the first turn: answer it in its pane` (and "the folder trust dialog",
+   `the hooks review holds this worker: answer it in its pane` (and "the folder trust dialog",
    "the update prompt") - recommended: yes, this wording. Decided 2026-12-09: yes, this wording.
 
 ## Tasks
@@ -159,13 +159,13 @@ a Codex that reports nothing (0.172) still gets the stall guess.
   still None (fails today: `left: None, right: Some(Startup(..))`), then make `parse` read
   `id=startup/<dialog>`; extend `strategies.rs` and the property tests to startup records
 - [x] Add a test in `src/server/tests/program_status.rs`: a Codex worker whose pane writes the
-  recorded `id=startup/hooks` record waits on `the hooks review holds the first turn: answer it in
+  recorded `id=startup/hooks` record waits on `the hooks review holds this worker: answer it in
   its pane` without waiting for the grace (fails today: still working), then carry `Startup`
   through `Terminal::feed`, `Fed`, `Server::startup_dialog`, `wait_on_dialog` and
   `dialog_question`; a test that a startup record leaves the pane's main status alone
 - [x] HANDOVER.md verified facts, CHANGELOG Unreleased (Fixed), CLAUDE.md plan list
 - [x] End-to-end: run reproduction 2 again and see `waiting` within the first 5 s with the question
-  `the hooks review holds the first turn: answer it in its pane`; with codex 0.172.0 on PATH the
+  `the hooks review holds this worker: answer it in its pane`; with codex 0.172.0 on PATH the
   stall guess still comes at 30 s
 
 ## Review
@@ -186,9 +186,10 @@ Reviewed 2026-12-09 in an isolated context against this plan and CLAUDE.md.
 
 **Open**
 
-- A resumed worker that was working when its pane closed and then shows a startup dialog (main or
-  own record) still waits with "... holds the first turn", though it is not its first turn. Same as
-  the main record before this branch; recommend leaving it.
+- None. Decided: a resumed worker that was working when its pane closed and then shows a startup
+  dialog waited with "... holds the first turn", though it was not its first turn. The user chose
+  the neutral wording for every dialog at start: `the hooks review holds this worker: answer it in
+  its pane`.
 
 **Where to look**
 

@@ -304,7 +304,7 @@ fn a_startup_dialogs_own_record_before_a_codex_workers_first_turn_waits_at_once_
     };
     let agents = BTreeMap::from([("codex-hooks".to_string(), codex)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let asked = "the hooks review holds the first turn: answer it in its pane";
+    let asked = "the hooks review holds this worker: answer it in its pane";
 
     wait_until("the hooks review never waited", || {
         waits_on(&store, id, asked) > 0
@@ -375,8 +375,7 @@ fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
     };
     let agents = BTreeMap::from([("claude-trust".to_string(), claude)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let asked =
-        "a permission dialog holds the first turn (trust this folder): answer it in its pane";
+    let asked = "a permission dialog holds this worker (trust this folder): answer it in its pane";
 
     wait_until("the dialog never waited", || {
         waits_on(&store, id, asked) > 0
