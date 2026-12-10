@@ -23,6 +23,8 @@ All notable changes to saaio are listed here. The format follows
   `setup` ([json.md](docs/json.md#setup)). The worker and the master are told, with the path of the
   whole output.
 - A failed script's reason is the last line it printed on stdout or stderr, no longer stderr first.
+- A worker held by a dialog at its start waits with `... holds this worker`, no longer `... holds
+  the first turn`, which was wrong for a resumed worker.
 
 ### Fixed
 
@@ -33,6 +35,9 @@ All notable changes to saaio are listed here. The format follows
   a stacked worker whose base merged targets its new base, and the master reads your latest
   `master.md`. Before, Claude Code kept the instructions of the session's first launch. Needs
   Claude Code 2.1.257 or later ([agents.md](docs/agents.md#claude-code)).
+- A Codex 0.174 worker held by one of Codex's startup dialogs, the folder trust dialog, the hooks
+  review or the update prompt, turns `waiting` at once with the dialog's name, such as `the hooks
+  review holds this worker`, instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
 - On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
   `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every

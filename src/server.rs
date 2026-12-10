@@ -345,6 +345,9 @@ impl Server {
                 for status in fed.statuses {
                     self.program_status(&key, status);
                 }
+                for startup in fed.startups {
+                    self.startup_dialog(&key, startup);
+                }
                 if key == self.focus {
                     self.dirty = true;
                     if let Some(text) = fed.copied {

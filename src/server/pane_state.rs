@@ -33,6 +33,9 @@ pub(super) struct PaneState {
     pub(super) status: Option<Report>,
     /// A turn began in it since it opened, as its busy mark said once; never stalled then.
     pub(super) began: bool,
+    /// The server recorded its flow waiting on a dialog or a stalled start since it opened, so a
+    /// startup dialog that follows may take that wait's place.
+    pub(super) waits_at_start: bool,
 }
 
 static UNTOUCHED: PaneState = PaneState {
@@ -46,6 +49,7 @@ static UNTOUCHED: PaneState = PaneState {
     dismissed: None,
     status: None,
     began: false,
+    waits_at_start: false,
 };
 
 impl Server {

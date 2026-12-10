@@ -249,6 +249,7 @@ impl Server {
         pane.line_at = None;
         pane.status = None;
         pane.began = false;
+        pane.waits_at_start = false;
         Ok(())
     }
 
