@@ -119,7 +119,8 @@ fn start_timed(
     let store = Store::at(dir.to_path_buf());
     let mut config = Config::default();
     config.agents = agents;
-    let handle = thread::spawn(move || {
+    threads::watch_here();
+    let handle = threads::spawn("server", move || {
         run(
             &thread_paths,
             store,
@@ -132,7 +133,8 @@ fn start_timed(
             timing,
             clock,
         )
-    });
+    })
+    .unwrap();
     wait_until("the server did not start", || {
         UnixStream::connect(&paths.socket).is_ok()
     });
@@ -1896,10 +1898,20 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
     joined(handle);
 }
 
-/// Waits for the server thread to end, at most PATIENCE, and fails if it failed.
+/// Waits for the server thread to end, at most PATIENCE, and fails if it failed or left a thread
+/// of its own running.
 fn joined(handle: thread::JoinHandle<Result<()>>) {
     wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
+    let start = Instant::now();
+    while !threads::running_here().is_empty() && start.elapsed() < PATIENCE {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        threads::running_here(),
+        Vec::<String>::new(),
+        "threads still running after the server stopped"
+    );
 }
 
 #[test]

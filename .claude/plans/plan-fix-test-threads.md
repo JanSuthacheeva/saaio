@@ -160,7 +160,7 @@ test kills it, so the reader sees the pipe's end.
 
 ## Tasks
 
-- [ ] Add `threads::watch_here` and `threads::running_here` with unit tests in `threads.rs` (a
+- [x] Add `threads::watch_here` and `threads::running_here` with unit tests in `threads.rs` (a
   thread started from a watched thread, and one it starts, are listed while they run and gone
   once they return or panic); start the test server's run thread through `threads::spawn` and
   call `watch_here` in `start_timed`; make `joined` wait for `running_here()` to be empty (fails
