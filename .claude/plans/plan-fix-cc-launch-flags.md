@@ -133,8 +133,9 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
 
 ## Assumptions
 
-- The version is probed in the server and cached per program for its life. A Claude Code upgraded
-  under a running server keeps its earlier answer, which errs only toward leaving the flag out;
+- The version is probed in the server and a version it read is kept per program for its life
+  (`server/versions.rs`); one it could not read is asked again on the next resume. A Claude Code
+  upgraded under a running server keeps its earlier answer, which errs only toward leaving the flag out;
   `saaio --stop` and a new UI pick up the new version.
 - The gate is 2.1.257, where the flag first exists; between 2.1.257 and 2.1.265 the flag is
   harmless, since recording was off with `--append-system-prompt` anyway.
@@ -166,6 +167,8 @@ base, upgrades and master.md at once, and a base change already arrives as a `Ba
   `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` in its env; the rewake reproduction with
   `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` wakes past 8 with no wake-limit notice; end with
   `SAAIO_HOME=<store> saaio --stop`
+- [x] Review item 2, decided 2026-12-10: a version that could not be read is not kept, so the next
+  resume asks again (`Versions`, its tests in `server/versions.rs`)
 
 ## Review
 
@@ -176,15 +179,15 @@ Isolated review of `main...HEAD` at 9a85dae against this plan.
   (and the versioned test now also asserts `claude` was asked) - 9670367. Test-only; no
   production code changed.
 - **Open**
-  - The pane env always sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` (`host.rs` applies the spec's
+  - Left as is (decided 2026-12-10): The pane env always sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100` (`host.rs` applies the spec's
     env over the inherited one), so a person who exported their own value in the shell that
     starts saaio loses it. Claude Code's `settings.json` `env` should still win. Recommendation:
     leave it; 100 is a sane ceiling and the docs name it.
-  - A start probe of `claude` that fails (1 s, at server start) is cached as `None` for the
+  - Fixed after the review (decided 2026-12-10: not kept, the next resume asks again): A start probe of `claude` that fails (1 s, at server start) is cached as `None` for the
     server's life, so resumes go without the flag until the next server; it shows only in the
     server's start line, not in the "could not read" line. `claude --version` takes ~10 ms here.
     Recommendation: leave it.
-  - The first lazy probe of an absolute `.../claude` blocks the server thread up to 1 s, once per
+  - Left as is (decided 2026-12-10): The first lazy probe of an absolute `.../claude` blocks the server thread up to 1 s, once per
     program. Recommendation: leave it.
 - **Where to look**
   1. `src/server/panes.rs` `agent_version`: the cache seeded from `System`, the `claude` name

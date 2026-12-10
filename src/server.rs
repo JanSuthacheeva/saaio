@@ -20,8 +20,8 @@ mod program_status;
 mod startup;
 mod timing;
 mod typing;
+mod versions;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -33,7 +33,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use semver::Version;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::SignalsInfo;
 use signal_hook::iterator::exfiltrator::WithOrigin;
@@ -50,7 +49,7 @@ use crate::private;
 use crate::proto::{ClientMsg, PROTOCOL_VERSION, PaneKey, Peer, ServerMsg, Size};
 use crate::server_log;
 use crate::store::Store;
-use crate::system::{self, System};
+use crate::system::System;
 use crate::threads;
 use crate::trust::Trust;
 use crate::view::Board;
@@ -62,6 +61,7 @@ use master::MasterRecord;
 use pane_state::PaneState;
 use panes::forward_host_events;
 use pause_watch::PauseWatch;
+use versions::Versions;
 use watch::StoreWatch;
 
 pub use timing::Timing;
@@ -156,9 +156,8 @@ struct Server {
     sent_board: Option<Board>,
     sent_master: Option<ServerMsg>,
     known: HashSet<FlowId>,
-    /// Each agent program's version: the start probe's tools, and a `claude` probed once when a
-    /// Claude Code pane first resumes; None when the probe failed or did not read.
-    versions: RefCell<HashMap<String, Option<Version>>>,
+    /// Each agent program's version the start probe or a Claude Code pane's resume read.
+    versions: Versions,
     refreshed_at: Instant,
     config: Config,
     /// config.toml, looked at before every refresh.
@@ -246,13 +245,7 @@ pub fn run(
         sent_board: None,
         sent_master: None,
         known: HashSet::new(),
-        versions: RefCell::new(
-            system
-                .tools
-                .iter()
-                .map(|(tool, probe)| (tool.to_string(), system::semver(probe)))
-                .collect(),
-        ),
+        versions: Versions::seeded(&system.tools),
         refreshed_at: Instant::now(),
         config,
         configs,

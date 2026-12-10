@@ -57,27 +57,23 @@ impl Server {
             return None;
         }
         let program = agent.command.first()?;
-        if let Some(known) = self.versions.borrow().get(program) {
-            return known.clone();
-        }
-        if Path::new(program).file_name()? != CLAUDE {
-            return None;
-        }
-        let probe = system::version(program, Instant::now() + VERSION_WAIT);
-        let version = system::semver(&probe);
-        if version.is_none() {
-            server_log::write(
-                (self.clock)(),
-                &format!(
-                    "could not read {program}'s version ({}), so a resume keeps its first instructions",
-                    probe.text()
-                ),
-            );
-        }
-        self.versions
-            .borrow_mut()
-            .insert(program.clone(), version.clone());
-        version
+        self.versions.of(program, || {
+            if Path::new(program).file_name()? != CLAUDE {
+                return None;
+            }
+            let probe = system::version(program, Instant::now() + VERSION_WAIT);
+            let version = system::semver(&probe);
+            if version.is_none() {
+                server_log::write(
+                    (self.clock)(),
+                    &format!(
+                        "could not read {program}'s version ({}), so this resume keeps its first instructions",
+                        probe.text()
+                    ),
+                );
+            }
+            version
+        })
     }
 
     /// Re-folds when the store changed, reconciles, sends Board and Panes to the attached UI.
