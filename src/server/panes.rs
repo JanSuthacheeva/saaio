@@ -296,17 +296,28 @@ impl Server {
         match self.open_pane(spec) {
             Ok(()) => self.arm(&key, resumes, unresumed),
             Err(error) => {
-                let blocked = EventKind::Blocked {
-                    reason: format!("could not start the agent: {error:#}"),
-                };
-                let unhosted = recorded.then(|| EventKind::from(space));
-                for event in unhosted.into_iter().chain([blocked]) {
-                    if let Err(error) = self.store.append(id, &LogEvent::new((self.clock)(), event))
-                    {
-                        server_log::write((self.clock)(), &format!("{error:#}"));
-                    }
+                if recorded
+                    && let Err(error) = self
+                        .store
+                        .append(id, &LogEvent::new((self.clock)(), EventKind::from(space)))
+                {
+                    server_log::write((self.clock)(), &format!("{error:#}"));
                 }
+                self.block(id, &error);
             }
+        }
+    }
+
+    /// Blocks a flow whose pane could not open, with the reason, so the board says why.
+    fn block(&mut self, id: FlowId, error: &anyhow::Error) {
+        let blocked = EventKind::Blocked {
+            reason: format!("could not start the agent: {error:#}"),
+        };
+        if let Err(error) = self
+            .store
+            .append(id, &LogEvent::new((self.clock)(), blocked))
+        {
+            server_log::write((self.clock)(), &format!("{error:#}"));
         }
     }
 
@@ -393,7 +404,7 @@ impl Server {
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
         {
-            server_log::write((self.clock)(), &format!("{error:#}"));
+            self.block(id, &error);
         }
     }
 
@@ -431,7 +442,7 @@ impl Server {
         if let Some(spec) = spec
             && let Err(error) = self.open_pane(spec)
         {
-            server_log::write((self.clock)(), &format!("{error:#}"));
+            self.block(id, &error);
         }
     }
 
