@@ -186,3 +186,30 @@ test kills it, so the reader sees the pipe's end.
 - [x] End-to-end: run the reproduction again (the instrumentation, then
   `target/debug/deps/saaio-<hash> --quiet`) and see `0 left`; run a test binary on the server
   tests, send it SIGTERM after its first servers stopped, and see it end
+
+## Review
+
+Reviewed 2026-12-10 in an isolated context against this plan and CLAUDE.md.
+
+- **Fixed** - CLAUDE.md's `threads.rs` entry did not name the new test-only check
+  (`watch_here`, `still_running_after`) the server tests rely on (d2b69c4). No code findings.
+- **Open**
+  - A test that runs two servers at once and stops one before the other would fail `joined`:
+    the owner is per test thread, so the second server's threads count. No test does this
+    today. Recommendation: leave it; if one ever needs to, give `joined` the names to wait for.
+  - `/security-review` was not run (the review ran as a subagent told not to start more agents).
+    Recommendation: none needed; the change adds no input handling, only thread and signal
+    lifecycle.
+- **Where to look**
+  1. `src/server.rs` `watcher_started`, `watcher_ended`, `SignalWatch::drop`: the process-wide
+     count and the flag that gives SIGTERM, SIGINT and SIGHUP their default action back once no
+     server listens. This is the one behaviour change in production (`saaio server` after `run`
+     returned), harmless since the process exits right after.
+  2. `src/server/conn.rs` `accept`: the listener is non-blocking now; each accepted stream is
+     set blocking again, `WouldBlock` goes back to `poll`, and a drop of `Acceptor` wakes both
+     the poll and the error rest.
+  3. `src/threads.rs` `mod watch` and `src/server/tests.rs` `joined`: the check itself.
+  Routine, skim: `host.rs` `Exit`, the two test clean-ups in `host.rs` and `system.rs`.
+- **Checks** - tests, clippy and fmt passed at 800d194; only CLAUDE.md and this plan changed
+  since. `server::` also passes with `--test-threads=1` (158 passed), so the owner check holds
+  when tests share threads sequentially.
