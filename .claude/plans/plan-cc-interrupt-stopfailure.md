@@ -210,6 +210,7 @@ Blocked after a failure.
 - [x] CLI tests in `tests/cli/hooks.rs`: Interrupt idle and session idle; Interrupt beside a running subagent then hand-back and Stop; StopFailure blocked with its reason; master StopFailure blocked
 - [x] Docs, CLAUDE.md, HANDOVER, CHANGELOG (Unreleased) and the background-agents plan's Esc note
 - [x] End-to-end: scratch store, `saaio start` a Claude Code worker; Esc mid-turn alone and beside a background agent; a failed turn against a local server answering 429; check the board, `saaio status`, and that a master message still wakes the worker after each; `saaio --stop`
+- [x] After review: the missing wake after an Esc in a woken turn goes to ROADMAP.md (Planned soon); older Claude Code without an Esc and the negative-only server test stay as they are
 
 ## Review
 
@@ -221,6 +222,9 @@ Reviewed 2026-12-09 in a fresh context against `a8f07ac..HEAD`.
   both wrapped (b0ce8a7, comments and docs only).
 
 ### Open
+
+Decided 2026-12-10: the first goes to ROADMAP.md (Planned soon), the other two stay.
+
 
 - A turn the waiter woke that ends on an Esc leaves no waiter until the next Stop, so a master
   message sent after that Esc does not wake the worker (Call chains 4, as built). Recommendation:
