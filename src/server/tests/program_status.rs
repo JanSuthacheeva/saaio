@@ -1,146 +1,8 @@
-//! The status reports panes send (OSC 7501): a Claude Code turn an Esc ended, a Codex turn that
-//! failed, a dialog before a worker's first turn
+//! The status reports panes send (OSC 7501): a Codex turn that failed, a Claude Code one left to
+//! its hook, a dialog before a worker's first turn
 
 use super::*;
 use crate::program_status::Need;
-
-const WORKING: &str = r"\033]7501;state=working:app=claude-code\033\\";
-const IDLE: &str = r"\033]7501;state=idle:app=claude-code\007";
-
-/// A Claude Code stand-in: marks itself started, then waits for `go` in its folder before it
-/// reports working and then idle, as an Esc mid-turn does, and keeps what is typed in `typed`.
-fn interrupted_claude(dir: &Path, name: &str) -> Agent {
-    let script = dir.join(format!("{name}-claude"));
-    let body = format!(
-        "#!/bin/sh\ntouch started\nwhile [ ! -e go ]; do sleep 0.02; done\nprintf '{WORKING}{IDLE}'\nexec cat > typed\n"
-    );
-    executable(&script, &body);
-    Agent {
-        command: vec![script.display().to_string()],
-        prompt: None,
-        adapter: Some(Adapter::ClaudeCode),
-        resume: Some(vec![script.display().to_string()]),
-    }
-}
-
-/// The master as `cat`, the flows' agent `claude-esc`.
-fn agents(flows: Agent) -> BTreeMap<String, Agent> {
-    let cat = Agent {
-        command: vec!["cat".into()],
-        prompt: None,
-        adapter: None,
-        resume: Some(vec!["cat".into()]),
-    };
-    BTreeMap::from([
-        ("claude".to_string(), cat),
-        ("claude-esc".to_string(), flows),
-    ])
-}
-
-fn interrupted_events(store: &Store, id: FlowId) -> usize {
-    store
-        .events(id)
-        .unwrap()
-        .iter()
-        .filter(|event| {
-            event.kind
-                == EventKind::Idle {
-                    note: "interrupted".into(),
-                }
-        })
-        .count()
-}
-
-#[test]
-fn an_esc_mid_turn_ends_the_turn_and_types_the_queued_line() {
-    let dir = TempDir::new().unwrap();
-    let store = Store::at(dir.path().to_path_buf());
-    let id = started_flow(&store, dir.path(), "csv", "claude-esc");
-    let answer = EventKind::Answer {
-        text: "Plan done.".into(),
-    };
-    store.append(id, &LogEvent::new(2, answer)).unwrap();
-    store
-        .append(id, &LogEvent::new(3, EventKind::Working))
-        .unwrap();
-    queue(&store, id, "continue shipping");
-    let (paths, handle) =
-        start_with_agents(dir.path(), agents(interrupted_claude(dir.path(), "csv")));
-    let waiter = Waiter::Flow(id);
-    wait_until("the worker never started", || {
-        dir.path().join("csv/started").exists()
-    });
-    store.set_busy(&waiter, Busy::Turn).unwrap();
-
-    fs::write(dir.path().join("csv/go"), "").unwrap();
-
-    wait_until_typed(dir.path(), "csv", "continue shipping");
-    assert_eq!(interrupted_events(&store, id), 1);
-    stop(&paths, handle);
-}
-
-#[test]
-fn idle_after_the_stop_hook_appends_nothing() {
-    let dir = TempDir::new().unwrap();
-    let store = Store::at(dir.path().to_path_buf());
-    let id = started_flow(&store, dir.path(), "csv", "claude-esc");
-    store
-        .append(id, &LogEvent::new(3, EventKind::Working))
-        .unwrap();
-    let (paths, handle) =
-        start_with_agents(dir.path(), agents(interrupted_claude(dir.path(), "csv")));
-    wait_until("the worker never started", || {
-        dir.path().join("csv/started").exists()
-    });
-
-    fs::write(dir.path().join("csv/go"), "").unwrap();
-    thread::sleep(WATCH_EVERY * 3);
-
-    assert_eq!(interrupted_events(&store, id), 0);
-    stop(&paths, handle);
-}
-
-#[test]
-fn an_esc_mid_turn_in_the_master_makes_its_turn_idle() {
-    let dir = TempDir::new().unwrap();
-    let store = Store::at(dir.path().to_path_buf());
-    let script = dir.path().join("master-claude");
-    let go = dir.path().join("go");
-    let started = dir.path().join("started");
-    executable(
-        &script,
-        &format!(
-            "#!/bin/sh\ntouch '{}'\nwhile [ ! -e '{}' ]; do sleep 0.02; done\nprintf '{WORKING}{IDLE}'\nexec cat\n",
-            started.display(),
-            go.display()
-        ),
-    );
-    let (paths, handle) = start_with(
-        dir.path(),
-        Agent {
-            command: vec![script.display().to_string()],
-            prompt: None,
-            adapter: Some(Adapter::ClaudeCode),
-            resume: Some(vec![script.display().to_string()]),
-        },
-    );
-    wait_until("the master never started", || started.exists());
-    store.set_busy(&Waiter::Master, Busy::Turn).unwrap();
-    let working = MasterTurn {
-        state: State::Working,
-        at: 1,
-    };
-    store.set_master_turn(&working).unwrap();
-
-    fs::write(&go, "").unwrap();
-
-    // The server marks the session idle just after the turn: wait for both.
-    wait_until("the master's turn and session never went idle", || {
-        store.master_turn().map(|turn| turn.state) == Some(State::Idle)
-            && store.busy(&Waiter::Master) == Busy::Idle
-    });
-    stop(&paths, handle);
-}
 
 /// A path under the crate's fixtures.
 fn fixture(path: &str) -> String {
@@ -387,32 +249,37 @@ fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
     stop(&paths, handle);
 }
 
-#[test]
-fn a_failed_turn_in_the_master_makes_its_turn_idle() {
-    let dir = TempDir::new().unwrap();
-    let store = Store::at(dir.path().to_path_buf());
-    let script = dir.path().join("master-claude");
-    let go = dir.path().join("go");
-    let started = dir.path().join("started");
-    let error = r"\033]7501;state=error:app=claude-code\033\\";
+/// A stand-in for `adapter`'s harness: marks itself started, then waits for `go` in `dir` before
+/// it reports working and then an error, as a turn that failed does.
+fn failing(dir: &Path, adapter: Adapter) -> Agent {
+    let script = dir.join(format!("{}-failing", adapter.name()));
+    let report = |state: &str| format!(r"\033]7501;state={state}:app={}\033\\", adapter.name());
+    let (working, error) = (report("working"), report("error"));
+    let (started, go) = (dir.join("started"), dir.join("go"));
     executable(
         &script,
         &format!(
-            "#!/bin/sh\ntouch '{}'\nwhile [ ! -e '{}' ]; do sleep 0.02; done\nprintf '{WORKING}{error}'\nexec cat\n",
+            "#!/bin/sh\ntouch '{}'\nwhile [ ! -e '{}' ]; do sleep 0.02; done\nprintf '{working}{error}'\nexec cat > /dev/null\n",
             started.display(),
             go.display()
         ),
     );
-    let (paths, handle) = start_with(
-        dir.path(),
-        Agent {
-            command: vec![script.display().to_string()],
-            prompt: None,
-            adapter: Some(Adapter::ClaudeCode),
-            resume: Some(vec![script.display().to_string()]),
-        },
-    );
-    wait_until("the master never started", || started.exists());
+    Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(adapter),
+        resume: Some(vec![script.display().to_string()]),
+    }
+}
+
+#[test]
+fn a_failed_codex_turn_in_the_master_makes_its_turn_idle() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let (paths, handle) = start_with(dir.path(), failing(dir.path(), Adapter::Codex));
+    wait_until("the master never started", || {
+        dir.path().join("started").exists()
+    });
     store.set_busy(&Waiter::Master, Busy::Turn).unwrap();
     let working = MasterTurn {
         state: State::Working,
@@ -420,12 +287,38 @@ fn a_failed_turn_in_the_master_makes_its_turn_idle() {
     };
     store.set_master_turn(&working).unwrap();
 
-    fs::write(&go, "").unwrap();
+    fs::write(dir.path().join("go"), "").unwrap();
 
     // The server marks the session idle just after the turn: wait for both.
     wait_until("the master's turn and session never went idle", || {
         store.master_turn().map(|turn| turn.state) == Some(State::Idle)
             && store.busy(&Waiter::Master) == Busy::Idle
     });
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_failed_claude_code_turn_is_left_to_its_stop_failure_hook() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "csv", "claude-failing");
+    store
+        .append(id, &LogEvent::new(3, EventKind::Working))
+        .unwrap();
+    let folder = dir.path().join("csv");
+    let claude = failing(&folder, Adapter::ClaudeCode);
+    let agents = BTreeMap::from([("claude-failing".to_string(), claude)]);
+    let (paths, handle) = start_with_agents(dir.path(), agents);
+    let waiter = Waiter::Flow(id);
+    wait_until("the worker never started", || {
+        folder.join("started").exists()
+    });
+    store.set_busy(&waiter, Busy::Turn).unwrap();
+
+    fs::write(folder.join("go"), "").unwrap();
+    thread::sleep(WATCH_EVERY * 3);
+
+    assert!(blockers(&store, id).is_empty());
+    assert_eq!(store.busy(&waiter), Busy::Turn);
     stop(&paths, handle);
 }

@@ -1,6 +1,6 @@
 //! A program's status reports (OSC 7501): the last one kept, and the changes the hooks miss
-//! recorded: a turn an Esc ended, a turn that failed, a dialog before a worker's first turn,
-//! reported in the main record or in its own
+//! recorded: a turn that failed in a harness that runs no hook on it, a dialog before a worker's
+//! first turn, reported in the main record or in its own
 
 use std::path::Path;
 
@@ -18,23 +18,17 @@ use crate::store::Busy;
 use crate::tail;
 use crate::view::{FlowView, MasterTurn, State};
 
-/// The note an interrupted turn's Idle carries, as Codex's Interrupt hook writes it.
-const INTERRUPTED: &str = "interrupted";
 /// The reason of a failed turn whose transcript names none.
 const FAILED: &str = "turn failed: see its pane";
 
 impl Server {
-    /// Keeps the pane's last report and acts on the change from the one before: an interrupt, a
-    /// failed turn, a dialog before a worker's first turn.
+    /// Keeps the pane's last report and acts on the change from the one before: a failed turn in
+    /// a harness that does not hook it, a dialog before a worker's first turn.
     pub(super) fn program_status(&mut self, key: &PaneKey, status: Option<Report>) {
         let before = std::mem::replace(&mut self.pane_mut(key).status, status);
         let after = self.pane(key).status.clone();
         let (before, after) = (before.as_ref(), after.as_ref());
         let adapter = self.pane(key).adapter;
-        let idle = after.is_some_and(|report| report.status == Status::Idle);
-        if idle && interrupted(before, after, adapter, self.store.busy(&waiter_of(key))) {
-            self.interrupt(key);
-        }
         let error = after.is_some_and(|report| report.status == Status::Error);
         if error && failed_turn(before, after, adapter, self.store.busy(&waiter_of(key))) {
             self.fail_turn(key);
@@ -170,68 +164,17 @@ impl Server {
         let events = self.store.events(*id).ok()?;
         fold::fold(*id, &events, None, (self.clock)())
     }
-
-    /// Records the turn an Esc ended: Idle { note: "interrupted" } in a flow's log (when
-    /// fold::changes says it shows), master.turn idle for the master, the session idle.
-    fn interrupt(&mut self, key: &PaneKey) {
-        let now = (self.clock)();
-        let recorded = match key {
-            PaneKey::Flow(id) => {
-                let kind = EventKind::Idle {
-                    note: INTERRUPTED.to_string(),
-                };
-                self.store.events(*id).and_then(|events| {
-                    if fold::changes(*id, &events, &kind, now) {
-                        self.store.append(*id, &Event::new(now, kind))
-                    } else {
-                        Ok(())
-                    }
-                })
-            }
-            PaneKey::Master => self.store.set_master_turn(&MasterTurn {
-                state: State::Idle,
-                at: now,
-            }),
-        };
-        if let Err(error) = recorded {
-            server_log::write(
-                now,
-                &format!("could not record {key} as interrupted: {error:#}"),
-            );
-        }
-        if let Err(error) = self.store.set_busy(&waiter_of(key), Busy::Idle) {
-            server_log::write(now, &format!("{error:#}"));
-        }
-        server_log::write(now, &format!("{key} was interrupted: idle"));
-        if *key == PaneKey::Master {
-            self.send_master();
-        }
-    }
-}
-
-/// True when `after` ends a turn the hooks say still runs: idle right after working or
-/// blocked, in a harness that runs no hook on an interrupt.
-fn interrupted(
-    before: Option<&Report>,
-    after: Option<&Report>,
-    adapter: Option<Adapter>,
-    busy: Busy,
-) -> bool {
-    adapter.is_some_and(|adapter| !adapter.hooks_interrupt())
-        && busy == Busy::Turn
-        && before.is_some_and(|report| !report.at_rest())
-        && after.is_some_and(|report| report.status == Status::Idle)
 }
 
 /// True when `after` ends a turn the hooks say still runs on an error: error right after working
-/// or blocked, in a session with an adapter (any harness; a plain session never).
+/// or blocked, in a harness that runs no hook on a failed turn (a plain session never).
 fn failed_turn(
     before: Option<&Report>,
     after: Option<&Report>,
     adapter: Option<Adapter>,
     busy: Busy,
 ) -> bool {
-    adapter.is_some()
+    adapter.is_some_and(|adapter| !adapter.hooks_failed_turn())
         && busy == Busy::Turn
         && before.is_some_and(|report| !report.at_rest())
         && after.is_some_and(|report| report.status == Status::Error)
@@ -292,51 +235,13 @@ mod tests {
     }
 
     #[test]
-    fn idle_right_after_working_or_blocked_ends_a_claude_code_turn() {
+    fn error_right_after_working_or_blocked_fails_a_codex_turn() {
         for before in [Status::Working, Status::Blocked] {
-            assert!(interrupted(
-                Some(&report(before)),
-                Some(&report(Status::Idle)),
-                Some(Adapter::ClaudeCode),
-                Busy::Turn,
-            ));
-        }
-    }
-
-    #[test]
-    fn only_idle_ends_it_never_done_working_or_a_clear() {
-        for after in [
-            Some(report(Status::Done)),
-            Some(report(Status::Error)),
-            Some(report(Status::Working)),
-            Some(report(Status::Blocked)),
-            None,
-        ] {
             assert!(
-                !interrupted(
-                    Some(&report(Status::Working)),
-                    after.as_ref(),
-                    Some(Adapter::ClaudeCode),
-                    Busy::Turn,
-                ),
-                "{after:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn idle_after_rest_or_nothing_ends_nothing() {
-        for before in [
-            None,
-            Some(report(Status::Idle)),
-            Some(report(Status::Done)),
-            Some(report(Status::Error)),
-        ] {
-            assert!(
-                !interrupted(
-                    before.as_ref(),
-                    Some(&report(Status::Idle)),
-                    Some(Adapter::ClaudeCode),
+                failed_turn(
+                    Some(&report(before)),
+                    Some(&report(Status::Error)),
+                    Some(Adapter::Codex),
                     Busy::Turn,
                 ),
                 "{before:?}"
@@ -345,49 +250,17 @@ mod tests {
     }
 
     #[test]
-    fn ends_only_a_turn_the_hooks_say_runs() {
-        for busy in [Busy::Idle, Busy::Typed] {
+    fn a_harness_that_hooks_its_failed_turns_is_left_to_its_hook() {
+        for before in [Status::Working, Status::Blocked] {
             assert!(
-                !interrupted(
-                    Some(&report(Status::Working)),
-                    Some(&report(Status::Idle)),
+                !failed_turn(
+                    Some(&report(before)),
+                    Some(&report(Status::Error)),
                     Some(Adapter::ClaudeCode),
-                    busy,
-                ),
-                "{busy:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn leaves_harnesses_with_an_interrupt_hook_and_plain_sessions_alone() {
-        for adapter in [Some(Adapter::Codex), None] {
-            assert!(
-                !interrupted(
-                    Some(&report(Status::Working)),
-                    Some(&report(Status::Idle)),
-                    adapter,
                     Busy::Turn,
                 ),
-                "{adapter:?}"
+                "{before:?}"
             );
-        }
-    }
-
-    #[test]
-    fn error_right_after_working_or_blocked_fails_a_turn_in_any_harness() {
-        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
-            for before in [Status::Working, Status::Blocked] {
-                assert!(
-                    failed_turn(
-                        Some(&report(before)),
-                        Some(&report(Status::Error)),
-                        Some(adapter),
-                        Busy::Turn,
-                    ),
-                    "{adapter:?} {before:?}"
-                );
-            }
         }
     }
 
@@ -559,7 +432,7 @@ mod tests {
                 !failed_turn(
                     Some(&report(Status::Working)),
                     Some(&report(Status::Error)),
-                    Some(Adapter::ClaudeCode),
+                    Some(Adapter::Codex),
                     busy,
                 ),
                 "{busy:?}"
