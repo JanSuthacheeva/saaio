@@ -4,12 +4,15 @@ mod program_status;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 
+use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
 use super::*;
@@ -1672,6 +1675,56 @@ fn random_frames_before_and_after_a_hello_never_hurt_the_server() {
         ServerMsg::NotOpen(fixtures::flow_id("7f3c"))
     );
     stop(&paths, handle);
+}
+
+/// Set on the test binary a_signal_ends_the_process_once_no_server_listens runs its helper in.
+const SIGNAL_HELPER: &str = "SAAIO_TEST_SIGNAL_HELPER";
+
+/// What the helper prints once its server stopped.
+const HELPER_STOPPED: &str = "the helper's server stopped";
+
+#[test]
+#[ignore = "a_signal_ends_the_process_once_no_server_listens runs it"]
+#[expect(
+    clippy::print_stdout,
+    reason = "the test that runs it reads its stdout"
+)]
+fn starts_and_stops_a_server_then_waits() {
+    if std::env::var_os(SIGNAL_HELPER).is_none() {
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    let (paths, handle) = start(dir.path());
+    stop(&paths, handle);
+    println!("{HELPER_STOPPED}");
+    thread::sleep(PATIENCE);
+}
+
+#[test]
+fn a_signal_ends_the_process_once_no_server_listens() {
+    let mut helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "server::tests::starts_and_stops_a_server_then_waits",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(SIGNAL_HELPER, "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
+
+    let stopped = lines
+        .by_ref()
+        .map_while(Result::ok)
+        .any(|line| line.contains(HELPER_STOPPED));
+    assert!(stopped, "the helper never stopped its server");
+    kill_process(Pid::from_child(&helper), Signal::TERM).unwrap();
+
+    let status = helper.wait().unwrap();
+    assert_eq!(status.signal(), Some(Signal::TERM.as_raw()), "{status}");
 }
 
 #[test]

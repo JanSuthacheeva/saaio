@@ -171,7 +171,7 @@ test kills it, so the reader sees the pipe's end.
   `event`), held by `run` until `serve` returns
 - [x] Wake `Host::close`'s grace thread when the pane exits (`Exit`), with a host test that a
   close of a pane that exits at once leaves no `pane <key> close` thread running
-- [ ] Restore the default action of SIGTERM, SIGINT and SIGHUP while no server listens, with a server test that runs the test binary itself
+- [x] Restore the default action of SIGTERM, SIGINT and SIGHUP while no server listens, with a server test that runs the test binary itself
   (`current_exe`) on an `#[ignore]`d helper test, which starts and stops a server and then waits,
   sends it SIGTERM once the helper says its server stopped, and sees it end by SIGTERM (fails
   today: it lives on until killed)
