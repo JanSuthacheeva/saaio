@@ -29,13 +29,17 @@ use std::io::ErrorKind;
 use std::ops::ControlFlow;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use signal_hook::iterator::SignalsInfo;
+use signal_hook::flag;
 use signal_hook::iterator::exfiltrator::WithOrigin;
+use signal_hook::iterator::{Handle, SignalsInfo};
 use signal_hook::low_level::signal_name;
 
 use crate::binaries::BUILD;
@@ -227,7 +231,7 @@ pub fn run(
         .with_context(|| format!("could not close {} to others", store.root().display()))?;
     // Before the bind: a client may signal the server as soon as it can connect.
     let (events, inbox) = mpsc::channel();
-    stop_on_signals(events.clone())?;
+    let signals = stop_on_signals(events.clone())?;
     // Before the bind too: once a client can connect, server.log may already be gone.
     let log = Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log));
     let listener = bind(&paths.socket)?;
@@ -273,9 +277,11 @@ pub fn run(
     };
     server.open_master(start);
     server.refresh();
-    accept_in_background(listener, events, clock)?;
+    let acceptor = accept_in_background(listener, events, clock)?;
 
     let result = server.serve(&inbox);
+    drop(acceptor);
+    drop(signals);
     let _ = fs::remove_file(&paths.socket);
     result?;
     server_log::write(clock(), "stopped");
@@ -421,11 +427,83 @@ impl Server {
     }
 }
 
-/// SIGTERM, SIGINT and SIGHUP stop the server as StopServer does, with who sent them.
-fn stop_on_signals(events: Sender<Event>) -> Result<()> {
-    let mut signals = SignalsInfo::<WithOrigin>::new([SIGTERM, SIGINT, SIGHUP])
+/// The servers of this process that watch for signals, and the flag that lets SIGTERM, SIGINT and
+/// SIGHUP act as by default while none does, so a process that outlives its servers still dies
+/// on them.
+struct Watchers {
+    count: usize,
+    none: Option<Arc<AtomicBool>>,
+}
+
+static WATCHERS: Mutex<Watchers> = Mutex::new(Watchers {
+    count: 0,
+    none: None,
+});
+
+fn watchers() -> MutexGuard<'static, Watchers> {
+    WATCHERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Counts one more server that watches; the first registers the default actions, once.
+fn watcher_started() -> Result<()> {
+    let mut watchers = watchers();
+    let none = if let Some(none) = &watchers.none {
+        none.clone()
+    } else {
+        let none = Arc::new(AtomicBool::new(false));
+        for signal in STOPPING {
+            flag::register_conditional_default(signal, none.clone())
+                .context("could not keep the default action of SIGTERM, SIGINT and SIGHUP")?;
+        }
+        watchers.none = Some(none.clone());
+        none
+    };
+    watchers.count += 1;
+    none.store(false, Ordering::SeqCst);
+    Ok(())
+}
+
+fn watcher_ended() {
+    let mut watchers = watchers();
+    watchers.count = watchers.count.saturating_sub(1);
+    if watchers.count == 0
+        && let Some(none) = &watchers.none
+    {
+        none.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The signals that stop the server.
+const STOPPING: [i32; 3] = [SIGTERM, SIGINT, SIGHUP];
+
+/// The "signals" thread; dropped, it stops watching and waits for the thread to end.
+struct SignalWatch {
+    handle: Handle,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for SignalWatch {
+    fn drop(&mut self) {
+        self.handle.close();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        watcher_ended();
+    }
+}
+
+/// SIGTERM, SIGINT and SIGHUP stop the server as StopServer does, with who sent them, until the
+/// SignalWatch is dropped.
+fn stop_on_signals(events: Sender<Event>) -> Result<SignalWatch> {
+    let mut signals = SignalsInfo::<WithOrigin>::new(STOPPING)
         .context("could not watch for SIGTERM, SIGINT and SIGHUP")?;
-    let watch = threads::spawn("signals", move || {
+    watcher_started()?;
+    // Dropped on an error below, it counts the watcher ended again.
+    let mut watch = SignalWatch {
+        handle: signals.handle(),
+        thread: None,
+    };
+    let thread = threads::spawn("signals", move || {
         for origin in signals.forever() {
             let event = Event::Signal {
                 name: signal_name(origin.signal).unwrap_or("a signal"),
@@ -438,8 +516,9 @@ fn stop_on_signals(events: Sender<Event>) -> Result<()> {
             }
         }
     })
-    .map(drop);
-    watch.context("could not start the thread that watches for signals")
+    .context("could not start the thread that watches for signals")?;
+    watch.thread = Some(thread);
+    Ok(watch)
 }
 
 #[cfg(test)]

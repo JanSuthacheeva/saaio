@@ -3,10 +3,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{ErrorKind, Read};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -85,7 +83,42 @@ struct Process {
     master: Box<dyn MasterPty + Send>,
     input: PaneInput,
     pid: Pid,
-    exited: Arc<AtomicBool>,
+    exited: Arc<Exit>,
+}
+
+/// Whether a pane's process has exited, for the close thread to wait on.
+#[derive(Debug, Default)]
+struct Exit {
+    exited: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Exit {
+    fn set(&self) {
+        *self.exited.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.changed.notify_all();
+    }
+
+    /// Waits at most `limit` for the exit; whether it came.
+    fn within(&self, limit: Duration) -> bool {
+        let exited = self.exited.lock().unwrap_or_else(PoisonError::into_inner);
+        let (exited, _) = self
+            .changed
+            .wait_timeout_while(exited, limit, |exited| !*exited)
+            .unwrap_or_else(PoisonError::into_inner);
+        *exited
+    }
+}
+
+impl Process {
+    /// Lets go of a process that exited, and of the input it never read.
+    fn end(self) {
+        let Process { master, input, .. } = self;
+        match master.as_raw_fd() {
+            Some(fd) => input.abandon(fd),
+            None => drop(input),
+        }
+    }
 }
 
 impl fmt::Debug for Process {
@@ -237,12 +270,14 @@ impl Host {
         let Some(pane) = self.panes.get_mut(key) else {
             return;
         };
+        if let Some(process) = pane.process.take() {
+            process.end();
+        }
         if pane.closing {
             self.panes.remove(key);
             return;
         }
         pane.status = PaneStatus::Exited { code };
-        pane.process = None;
     }
 
     /// SIGHUP to the child's process group, SIGKILL after 3 s; the pane is gone once it exits.
@@ -259,8 +294,7 @@ impl Host {
         let exited = process.exited.clone();
         signal_group(pid, Signal::HUP);
         let grace = threads::spawn(format!("pane {key} close"), move || {
-            thread::sleep(CLOSE_GRACE);
-            if !exited.load(Ordering::SeqCst) {
+            if !exited.within(CLOSE_GRACE) {
                 signal_group(pid, Signal::KILL);
             }
         });
@@ -378,7 +412,7 @@ impl Host {
                 return Err(error).context("could not start the thread that writes to the pane");
             }
         };
-        let exited = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(Exit::default());
 
         let (drained_tx, drained_rx) = mpsc::channel::<()>();
         let events = self.events.clone();
@@ -414,7 +448,7 @@ impl Host {
         let waiting = threads::spawn(format!("pane {key} wait"), move || {
             let code = child.wait().ok().map(|status| status.exit_code());
             let _ = drained_rx.recv_timeout(DRAIN);
-            done.store(true, Ordering::SeqCst);
+            done.set();
             let _ = events.send(HostEvent::Exited(key, code));
         });
         if let Err(error) = waiting {
@@ -487,8 +521,9 @@ fn signal_group(pid: Pid, signal: Signal) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
+    use std::thread;
     use std::time::Instant;
 
     use super::*;
@@ -618,6 +653,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_that_exits_with_input_unread_leaves_no_writer_behind() {
+        in_time(|| {
+            threads::watch_here();
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("deaf"));
+            host.open(&spec(key, "stty raw -echo; sleep 1")).unwrap();
+
+            host.write(&key, &vec![b'y'; 1 << 20]).unwrap();
+
+            assert!(pump(&mut host, &rx, TEST_LIMIT / 2).is_some());
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
+            );
+        });
+    }
+
+    #[test]
     fn passes_input_through_and_follows_a_resize() {
         in_time(|| {
             let (mut host, rx) = host();
@@ -659,6 +712,26 @@ mod tests {
     }
 
     #[test]
+    fn close_ends_its_grace_once_the_process_exits() {
+        in_time(|| {
+            threads::watch_here();
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("polite"));
+            host.open(&spec(key, "sleep 30")).unwrap();
+            let closed = Instant::now();
+
+            host.close(&key);
+
+            assert!(pump(&mut host, &rx, TEST_LIMIT).is_some());
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
+            );
+            assert!(closed.elapsed() < CLOSE_GRACE, "{:?}", closed.elapsed());
+        });
+    }
+
+    #[test]
     fn keeps_a_pane_that_could_not_start_with_its_reason() {
         in_time(|| {
             let (mut host, _rx) = host();
@@ -690,10 +763,18 @@ mod tests {
     #[test]
     fn a_pseudo_terminal_that_never_opens_fails_its_pane_in_time() {
         in_time(|| {
+            threads::watch_here();
             let (events, _rx) = mpsc::channel();
-            let never: OpenPty = Arc::new(|_| -> Result<PtyPair> {
-                loop {
-                    thread::park();
+            let released = Arc::new(AtomicBool::new(false));
+            let opener = Arc::new(Mutex::new(None));
+            let never: OpenPty = Arc::new({
+                let (released, opener) = (released.clone(), opener.clone());
+                move |_| -> Result<PtyPair> {
+                    *opener.lock().unwrap() = Some(thread::current());
+                    while !released.load(Ordering::SeqCst) {
+                        thread::park();
+                    }
+                    bail!("released")
                 }
             });
             let limit = Duration::from_secs(1);
@@ -711,6 +792,14 @@ mod tests {
                 Some(&PaneStatus::Failed {
                     reason: reason.to_string()
                 })
+            );
+            released.store(true, Ordering::SeqCst);
+            if let Some(opener) = opener.lock().unwrap().take() {
+                opener.unpark();
+            }
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
             );
         });
     }
