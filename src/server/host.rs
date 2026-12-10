@@ -3,10 +3,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{ErrorKind, Read};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -83,7 +81,31 @@ struct Process {
     master: Box<dyn MasterPty + Send>,
     input: PaneInput,
     pid: Pid,
-    exited: Arc<AtomicBool>,
+    exited: Arc<Exit>,
+}
+
+/// Whether a pane's process has exited, for the close thread to wait on.
+#[derive(Debug, Default)]
+struct Exit {
+    exited: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Exit {
+    fn set(&self) {
+        *self.exited.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.changed.notify_all();
+    }
+
+    /// Waits at most `limit` for the exit; whether it came.
+    fn within(&self, limit: Duration) -> bool {
+        let exited = self.exited.lock().unwrap_or_else(PoisonError::into_inner);
+        let (exited, _) = self
+            .changed
+            .wait_timeout_while(exited, limit, |exited| !*exited)
+            .unwrap_or_else(PoisonError::into_inner);
+        *exited
+    }
 }
 
 impl fmt::Debug for Process {
@@ -256,8 +278,7 @@ impl Host {
         let exited = process.exited.clone();
         signal_group(pid, Signal::HUP);
         let grace = threads::spawn(format!("pane {key} close"), move || {
-            thread::sleep(CLOSE_GRACE);
-            if !exited.load(Ordering::SeqCst) {
+            if !exited.within(CLOSE_GRACE) {
                 signal_group(pid, Signal::KILL);
             }
         });
@@ -375,7 +396,7 @@ impl Host {
                 return Err(error).context("could not start the thread that writes to the pane");
             }
         };
-        let exited = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(Exit::default());
 
         let (drained_tx, drained_rx) = mpsc::channel::<()>();
         let events = self.events.clone();
@@ -411,7 +432,7 @@ impl Host {
         let waiting = threads::spawn(format!("pane {key} wait"), move || {
             let code = child.wait().ok().map(|status| status.exit_code());
             let _ = drained_rx.recv_timeout(DRAIN);
-            done.store(true, Ordering::SeqCst);
+            done.set();
             let _ = events.send(HostEvent::Exited(key, code));
         });
         if let Err(error) = waiting {
@@ -484,8 +505,9 @@ fn signal_group(pid: Pid, signal: Signal) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
+    use std::thread;
     use std::time::Instant;
 
     use super::*;
@@ -652,6 +674,26 @@ mod tests {
 
             assert!(pump(&mut host, &rx, Duration::from_secs(6)).is_some());
             assert_eq!(host.panes(), [] as [PaneInfo; 0]);
+        });
+    }
+
+    #[test]
+    fn close_ends_its_grace_once_the_process_exits() {
+        in_time(|| {
+            threads::watch_here();
+            let (mut host, rx) = host();
+            let key = PaneKey::Flow(fixtures::flow_id("polite"));
+            host.open(&spec(key, "sleep 30")).unwrap();
+            let closed = Instant::now();
+
+            host.close(&key);
+
+            assert!(pump(&mut host, &rx, TEST_LIMIT).is_some());
+            while !threads::running_here().is_empty() && closed.elapsed() < TEST_LIMIT {
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(threads::running_here(), Vec::<String>::new());
+            assert!(closed.elapsed() < CLOSE_GRACE, "{:?}", closed.elapsed());
         });
     }
 

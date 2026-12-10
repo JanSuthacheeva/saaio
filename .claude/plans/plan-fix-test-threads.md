@@ -99,10 +99,12 @@ waits until `running_here()` is empty, failing after PATIENCE with
 - `stop_on_signals` returns a `SignalWatch` (in `server.rs`): the signal-hook `Handle` and the
   thread's `JoinHandle`; its `Drop` closes the handle and joins the thread.
 - `accept_in_background` returns an `Acceptor` (in `conn.rs`): the listener is non-blocking and
-  the `accept` thread waits in `rustix::event::poll` on it and on the read end of a pipe; `Drop`
-  writes one byte into the pipe and joins the thread. rustix gains the `event` and `pipe`
-  features. The listener's rest after an error (`accept_pause`) stays; `WouldBlock` goes back to
-  the poll.
+  the `accept` thread waits in `rustix::event::poll` on it and on one end of a
+  `UnixStream::pair` (std makes it close-on-exec, so no pane inherits it); `Drop` shuts the other
+  end and joins the thread. rustix gains the `event` feature. A connection accepted from the
+  non-blocking listener is made blocking again (macOS hands down the flag). The listener's rest
+  after an error (`accept_pause`) waits on the pair too, so a drop wakes it; `WouldBlock` goes
+  back to the poll.
 - `run` holds both until `serve` returns and drops them before it removes the socket file, on
   every path, the error paths included.
 
@@ -146,7 +148,7 @@ test kills it, so the reader sees the pipe's end.
   rather than a guard added to all 156 tests.
 - The owner id is a counter; `watch_here` keeps an existing owner, so a test that starts two
   servers watches both.
-- The `accept` thread is woken through a pipe and `poll`, not a connection to its own socket path:
+- The `accept` thread is woken through a socket pair and `poll`, not a connection to its own socket path:
   another server may already hold that path.
 - The check covers server tests; host, outbox and pane_input tests showed no leftovers and stay as
   they are.
@@ -166,8 +168,8 @@ test kills it, so the reader sees the pipe's end.
   call `watch_here` in `start_timed`; make `joined` wait for `running_here()` to be empty (fails
   today in every server test with `threads still running after the server stopped: ["accept",
   "signals"]`), then end them: `SignalWatch` in `server.rs`, `Acceptor` in `conn.rs` (rustix
-  `event` and `pipe`), held by `run` until `serve` returns
-- [ ] Wake `Host::close`'s grace thread when the pane exits (`Exit`), with a host test that a
+  `event`), held by `run` until `serve` returns
+- [x] Wake `Host::close`'s grace thread when the pane exits (`Exit`), with a host test that a
   close of a pane that exits at once leaves no `pane <key> close` thread running
 - [ ] Restore the default action of SIGTERM, SIGINT and SIGHUP while no server listens, with a server test that runs the test binary itself
   (`current_exe`) on an `#[ignore]`d helper test, which starts and stops a server and then waits,
