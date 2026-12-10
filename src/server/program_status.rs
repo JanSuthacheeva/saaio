@@ -1,6 +1,6 @@
 //! A program's status reports (OSC 7501): the last one kept, and the changes the hooks miss
 //! recorded: a turn that failed in a harness that runs no hook on it, a dialog before a worker's
-//! first turn
+//! first turn, reported in the main record or in its own
 
 use std::path::Path;
 
@@ -11,7 +11,7 @@ use crate::adapter::{Adapter, cut};
 use crate::event::{Event, EventKind};
 use crate::fold;
 use crate::id::FlowId;
-use crate::program_status::{Need, Report, Status};
+use crate::program_status::{Need, Report, Startup, Status};
 use crate::proto::PaneKey;
 use crate::server_log;
 use crate::store::Busy;
@@ -43,15 +43,44 @@ impl Server {
                 self.turn_began(key),
             )
         {
-            self.wait_on_dialog(*id, report.need, report.message.as_deref());
+            self.wait_on_dialog(*id, None, report.need, report.message.as_deref());
         }
     }
 
-    /// Records the dialog a worker shows before its first turn: Waiting { dialog_question(need,
-    /// message) } (when fold::changes says it shows).
-    fn wait_on_dialog(&mut self, id: FlowId, need: Option<Need>, message: Option<&str>) {
+    /// A startup dialog's record: a blocked one before a worker's first turn waits on it, by name;
+    /// the pane's main report stays as it is, and a clear does nothing, since the next dialog or
+    /// the first turn ends the wait.
+    pub(super) fn startup_dialog(&mut self, key: &PaneKey, startup: Startup) {
+        let (PaneKey::Flow(id), Some(report)) = (key, startup.report) else {
+            return;
+        };
+        if dialog_at_start(
+            &report,
+            self.pane(key).adapter,
+            self.flow_now(key).as_ref(),
+            self.turn_began(key),
+            self.pane(key).waits_at_start,
+        ) {
+            self.wait_on_dialog(
+                *id,
+                Some(&startup.dialog),
+                report.need,
+                report.message.as_deref(),
+            );
+        }
+    }
+
+    /// Records the dialog a worker shows before its first turn: Waiting { dialog_question(dialog,
+    /// need, message) } (when fold::changes says it shows).
+    fn wait_on_dialog(
+        &mut self,
+        id: FlowId,
+        dialog: Option<&str>,
+        need: Option<Need>,
+        message: Option<&str>,
+    ) {
         let now = (self.clock)();
-        let question = dialog_question(need, message);
+        let question = dialog_question(dialog, need, message);
         let kind = EventKind::waiting(question.clone());
         let recorded = self.store.events(id).and_then(|events| {
             if fold::changes(id, &events, &kind, now) {
@@ -61,7 +90,10 @@ impl Server {
             }
         });
         match recorded {
-            Ok(()) => server_log::write(now, &format!("flow {id} waits: {question}")),
+            Ok(()) => {
+                self.pane_mut(&PaneKey::Flow(id)).waits_at_start = true;
+                server_log::write(now, &format!("flow {id} waits: {question}"));
+            }
             Err(error) => server_log::write(
                 now,
                 &format!("could not record flow {id} as waiting: {error:#}"),
@@ -162,6 +194,29 @@ fn blocked_at_start(
         && before.is_none_or(|report| report.status != Status::Blocked)
         && after.is_some_and(|report| report.status == Status::Blocked)
         && flow.is_some_and(|flow| !flow.is_plain() && flow.state == State::Working)
+}
+
+/// True when a startup dialog's `report` holds a worker in a harness saaio hooks before its first
+/// turn (`began` false): blocked, its flow working or waiting on what the server recorded since
+/// the pane opened (`waits_at_start`), such as the dialog before it.
+fn dialog_at_start(
+    report: &Report,
+    adapter: Option<Adapter>,
+    flow: Option<&FlowView>,
+    began: bool,
+    waits_at_start: bool,
+) -> bool {
+    adapter.is_some()
+        && !began
+        && report.status == Status::Blocked
+        && flow.is_some_and(|flow| {
+            !flow.is_plain()
+                && match flow.state {
+                    State::Working => true,
+                    State::Waiting => waits_at_start,
+                    _ => false,
+                }
+        })
 }
 
 #[cfg(test)]
@@ -383,5 +438,75 @@ mod tests {
                 "{busy:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_startup_dialog_holds_a_working_or_waiting_worker_before_its_first_turn() {
+        let mut waiting = starting();
+        waiting.state = State::Waiting;
+        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
+            for flow in [starting(), waiting.clone()] {
+                assert!(
+                    dialog_at_start(&blocked(), Some(adapter), Some(&flow), false, true),
+                    "{adapter:?} {:?}",
+                    flow.state
+                );
+            }
+            assert!(dialog_at_start(
+                &blocked(),
+                Some(adapter),
+                Some(&starting()),
+                false,
+                false
+            ));
+        }
+    }
+
+    #[test]
+    fn a_startup_dialog_keeps_a_wait_the_server_did_not_record_since_the_pane_opened() {
+        let mut waiting = starting();
+        waiting.state = State::Waiting;
+        assert!(!dialog_at_start(
+            &blocked(),
+            Some(Adapter::Codex),
+            Some(&waiting),
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn a_startup_dialog_holds_nothing_after_the_first_turn_or_outside_a_worker() {
+        let codex = Some(Adapter::Codex);
+        assert!(!dialog_at_start(
+            &blocked(),
+            codex,
+            Some(&starting()),
+            true,
+            true
+        ));
+        for status in [Status::Idle, Status::Working, Status::Done, Status::Error] {
+            assert!(
+                !dialog_at_start(&report(status), codex, Some(&starting()), false, true),
+                "{status:?}"
+            );
+        }
+        let mut blocked_flow = starting();
+        blocked_flow.state = State::Blocked;
+        let mut plain = starting();
+        plain.mode = Mode::Plain;
+        for flow in [Some(&blocked_flow), Some(&plain), None] {
+            assert!(
+                !dialog_at_start(&blocked(), codex, flow, false, true),
+                "{flow:?}"
+            );
+        }
+        assert!(!dialog_at_start(
+            &blocked(),
+            None,
+            Some(&starting()),
+            false,
+            true
+        ));
     }
 }

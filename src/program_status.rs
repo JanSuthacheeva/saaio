@@ -56,8 +56,19 @@ pub enum Sequence {
     Query,
     /// XTVERSION: the program asks the terminal's name and version.
     Version,
-    /// A report, or None for `clear`.
+    /// The main record's report, or None for `clear`.
     Status(Option<Report>),
+    /// A startup dialog's own record (`id=startup/<dialog>`).
+    Startup(Startup),
+}
+
+/// A dialog a program shows before its first turn, in its own record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Startup {
+    /// What follows `startup/`: trust, hooks, update, or one saaio does not know yet.
+    pub dialog: String,
+    /// None for `clear`.
+    pub report: Option<Report>,
 }
 
 /// One sequence in a program's output, with the offset just past its terminator.
@@ -208,7 +219,8 @@ impl Report {
 }
 
 /// One OSC 7501 body (between `7501;` and the terminator): None when it breaks the spec
-/// (no or unknown state, bad base64, a control character, an `id` of a child record).
+/// (no or unknown state, bad base64, a control character) or is a child record other than a
+/// startup dialog's (`id=startup/<dialog>`, a name without control characters).
 pub fn parse(body: &[u8]) -> Option<Sequence> {
     if body.iter().any(u8::is_ascii_control) {
         return None;
@@ -220,7 +232,7 @@ pub fn parse(body: &[u8]) -> Option<Sequence> {
     let mut state = None;
     let mut kind = None;
     let mut msg = None;
-    let mut id = false;
+    let mut id = None;
     for pair in body.split(':') {
         let Some((key, value)) = pair.split_once('=') else {
             continue;
@@ -230,15 +242,34 @@ pub fn parse(body: &[u8]) -> Option<Sequence> {
             "state" => state = Some(value),
             "kind" => kind = Some(value),
             "msg" => msg = Some(value),
-            "id" => id = true,
+            "id" => id = Some(value),
             _ => {}
         }
     }
-    if id {
-        return None;
-    }
-    let status = match state? {
-        "clear" => return Some(Sequence::Status(None)),
+    let dialog = match id {
+        Some(id) => Some(
+            id.strip_prefix("startup/")
+                .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))?,
+        ),
+        None => None,
+    };
+    let report = match state? {
+        "clear" => None,
+        state => Some(report(state, kind, msg)?),
+    };
+    Some(match dialog {
+        Some(dialog) => Sequence::Startup(Startup {
+            dialog: dialog.to_string(),
+            report,
+        }),
+        None => Sequence::Status(report),
+    })
+}
+
+/// A record's report from its `state` (other than `clear`), `kind` and `msg`: None when it
+/// breaks the spec.
+fn report(state: &str, kind: Option<&str>, msg: Option<&str>) -> Option<Report> {
+    let status = match state {
         "idle" => Status::Idle,
         "working" => Status::Working,
         "blocked" => Status::Blocked,
@@ -256,11 +287,11 @@ pub fn parse(body: &[u8]) -> Option<Sequence> {
         Some(encoded) => Some(message(encoded)?),
         None => None,
     };
-    Some(Sequence::Status(Some(Report {
+    Some(Report {
         status,
         need,
         message,
-    })))
+    })
 }
 
 /// `msg` decoded; None when it is not base64 of UTF-8 without control characters.
@@ -586,6 +617,47 @@ mod tests {
     fn ignores_a_child_record() {
         assert_eq!(parse(b"state=working:id=task-1"), None);
         assert_eq!(parse(b"state=clear:id=task-1"), None);
+        assert_eq!(parse(b"state=blocked:id=startup/"), None);
+        assert_eq!(parse(b"state=blocked:id=startup"), None);
+        assert_eq!(parse("state=blocked:id=startup/a\u{85}b".as_bytes()), None);
+    }
+
+    fn startup(dialog: &str, report: Option<Report>) -> Sequence {
+        Sequence::Startup(Startup {
+            dialog: dialog.to_string(),
+            report,
+        })
+    }
+
+    #[test]
+    fn reads_a_startup_dialogs_own_record() {
+        let blocked = Report {
+            status: Status::Blocked,
+            need: Some(Need::Permission),
+            message: None,
+        };
+
+        for dialog in ["trust", "hooks", "update"] {
+            let body = format!("state=blocked:app=codex:kind=permission:id=startup/{dialog}");
+            assert_eq!(
+                parse(body.as_bytes()),
+                Some(startup(dialog, Some(blocked.clone())))
+            );
+        }
+        assert_eq!(
+            parse(b"state=clear:id=startup/trust"),
+            Some(startup("trust", None))
+        );
+        assert_eq!(
+            parse(b"state=blocked:id=startup/sign-in"),
+            Some(startup(
+                "sign-in",
+                Some(Report {
+                    need: None,
+                    ..blocked
+                })
+            ))
+        );
     }
 
     mod properties {
@@ -595,8 +667,26 @@ mod tests {
         use crate::fuzzing;
         use crate::strategies;
 
-        /// A report as a program writes it, with ST or BEL.
-        fn osc(report: &Report, bel: bool) -> Vec<u8> {
+        /// A record as a program writes it, with ST or BEL.
+        fn osc(record: &Sequence, bel: bool) -> Vec<u8> {
+            let body = match record {
+                Sequence::Status(Some(report)) => body(report),
+                Sequence::Startup(Startup {
+                    dialog,
+                    report: Some(report),
+                }) => format!("{}:id=startup/{dialog}", body(report)),
+                Sequence::Startup(Startup {
+                    dialog,
+                    report: None,
+                }) => format!("state=clear:id=startup/{dialog}"),
+                other => panic!("not a record: {other:?}"),
+            };
+            let end = if bel { "\x07" } else { "\x1b\\" };
+            format!("\x1b]7501;{body}{end}").into_bytes()
+        }
+
+        /// A report's body.
+        fn body(report: &Report) -> String {
             let state = match report.status {
                 Status::Idle => "idle",
                 Status::Working => "working",
@@ -616,8 +706,7 @@ mod tests {
             if let Some(message) = &report.message {
                 body = format!("{body}:msg={}", encoded(message));
             }
-            let end = if bel { "\x07" } else { "\x1b\\" };
-            format!("\x1b]7501;{body}{end}").into_bytes()
+            body
         }
 
         /// Output between reports: anything but an ESC, which could open a sequence of its own.
@@ -628,8 +717,8 @@ mod tests {
             )
         }
 
-        /// The statuses a recorded pane output reports, scanned in pieces cut at `cuts`.
-        fn recorded(name: &str, cuts: &[prop::sample::Index]) -> Vec<Status> {
+        /// The sequences a recorded pane output reports, scanned in pieces cut at `cuts`.
+        fn scanned(name: &str, cuts: &[prop::sample::Index]) -> Vec<Sequence> {
             let path = format!(
                 "{}/src/program_status/fixtures/{name}.raw",
                 env!("CARGO_MANIFEST_DIR")
@@ -642,7 +731,16 @@ mod tests {
             let mut scanner = Scanner::default();
             at.windows(2)
                 .flat_map(|piece| scanner.scan(&bytes[piece[0]..piece[1]]))
-                .filter_map(|found| match found.sequence {
+                .map(|found| found.sequence)
+                .collect()
+        }
+
+        /// The main record's statuses a recorded pane output reports, scanned in pieces cut at
+        /// `cuts`.
+        fn recorded(name: &str, cuts: &[prop::sample::Index]) -> Vec<Status> {
+            scanned(name, cuts)
+                .into_iter()
+                .filter_map(|sequence| match sequence {
                     Sequence::Status(Some(report)) => Some(report.status),
                     _ => None,
                 })
@@ -662,16 +760,38 @@ mod tests {
             }
 
             #[test]
-            fn finds_every_report_between_any_output(
-                parts in prop::collection::vec((filler(), strategies::report(), any::<bool>()), 0..5),
+            fn reads_the_startup_dialogs_codex_0_174_really_reported_cut_anywhere(
+                cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..8),
+            ) {
+                let blocked = Report {
+                    status: Status::Blocked,
+                    need: Some(Need::Permission),
+                    message: None,
+                };
+                let startup = |dialog: &str, report: Option<Report>| {
+                    Sequence::Startup(Startup { dialog: dialog.to_string(), report })
+                };
+                prop_assert_eq!(
+                    scanned("codex-0.174-startup", &cuts),
+                    [
+                        startup("trust", Some(blocked.clone())),
+                        startup("trust", None),
+                        startup("hooks", Some(blocked)),
+                    ]
+                );
+            }
+
+            #[test]
+            fn finds_every_record_between_any_output(
+                parts in prop::collection::vec((filler(), strategies::record(), any::<bool>()), 0..5),
                 tail in filler(),
             ) {
                 let mut bytes = Vec::new();
                 let mut reports = Vec::new();
-                for (before, report, bel) in parts {
+                for (before, record, bel) in parts {
                     bytes.extend(before);
-                    bytes.extend(osc(&report, bel));
-                    reports.push(Sequence::Status(Some(report)));
+                    bytes.extend(osc(&record, bel));
+                    reports.push(record);
                 }
                 bytes.extend(tail);
 

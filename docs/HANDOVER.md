@@ -292,9 +292,20 @@ Codex facts" list every source line). Decisions:
   before it appends. Its first UserPromptSubmit puts it back to working. A `blocked` OSC 7501
   report before that (Codex 0.172; Claude Code 2.1.332 for its folder-trust question, `msg="trust
   this folder"`) makes it waiting at once with what the dialog needs and its message
-  (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it. An `error` report right after working or blocked, while busy says
-  a turn runs (only a harness that runs no hook on a failed turn, `Adapter::hooks_failed_turn`:
-  Codex), blocks the flow with
+  (`startup::dialog_question`); a login screen sends no report, so only the 30 s guess sees it.
+  Codex 0.174 reports its startup dialogs only in child records of their own, the main record
+  silent meanwhile (recorded, `program_status/fixtures/codex-0.174-startup.raw`):
+  `state=blocked:app=codex:kind=permission:id=startup/trust`, `state=clear:id=startup/trust`,
+  then `...:id=startup/hooks` (`startup/update` too, openai/codex#64384); Codex 0.172 reports
+  nothing on them, and neither sends the `?` query. saaio reads `id=startup/<dialog>` as
+  `program_status::Startup`, kept apart from the pane's main report; a blocked one before the
+  first turn makes a working worker, or one waiting on what the server recorded since its pane
+  opened (`PaneState::waits_at_start`), wait on it by name (`server/program_status.rs`
+  `dialog_at_start`), since the hooks review follows the trust dialog; a resumed worker waiting
+  on its own question keeps it. Every other `id` (Claude
+  Code's per-task records) stays ignored. An `error` report right after working or blocked,
+  while busy says a turn runs (only a harness that runs no hook on a failed turn,
+  `Adapter::hooks_failed_turn`: Codex), blocks the flow with
   `turn failed: <error.message of the rollout's newest task_complete>`, else `see its pane`, and
   sets busy idle.
 - Codex picks its own session id: a `session` event (`FlowView.session`, `PROTOCOL_VERSION` 4)
