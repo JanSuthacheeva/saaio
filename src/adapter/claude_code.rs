@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use semver::Version;
 use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
@@ -34,10 +35,31 @@ const WAIT_TIMEOUT_SECS: u64 = 604_800;
 /// the end of a turn, a Stop or a failure. Never Interrupt: Claude Code (2.1.340) ignores the wake
 /// of a waiter it started there, and that waiter would take over from one that still wakes it.
 const WAIT_EVENTS: [&str; 3] = ["SessionStart", "Stop", "StopFailure"];
+/// How many wakes in a row a waiter gets before Claude Code holds its news for the next prompt
+/// (Claude Code's own cap since 2.1.333 is 8). Finite, so a `saaio wait` that keeps failing with
+/// exit 2 does not wake the session forever.
+pub const WAKE_CAP: u32 = 100;
+const _: () = assert!(WAKE_CAP > 8, "past Claude Code's own cap");
+/// The environment variable that sets WAKE_CAP.
+pub const WAKE_CAP_ENV: &str = "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP";
+/// The first Claude Code that knows `--system-prompt-snapshot`.
+const SNAPSHOT_SINCE: Version = Version::new(2, 1, 257);
 /// plan-progress's report tool, whose answers carry the plan's task counts.
 const PLAN_PROGRESS_TOOL: &str = "mcp__plan-progress__report";
 /// How a Stop's background_tasks name a subagent: it finishes, unlike a shell or a monitor.
 const SUBAGENT_TASK: &str = "subagent";
+
+/// The arguments that make a resumed session read this launch's system prompt instead of the one
+/// recorded on its first request: `--system-prompt-snapshot off`, for a `version` that knows it
+/// (an unknown flag ends Claude Code at once), else none.
+pub fn resume_args(version: Option<&Version>) -> Vec<String> {
+    match version {
+        Some(version) if *version >= SNAPSHOT_SINCE => {
+            vec!["--system-prompt-snapshot".to_string(), "off".to_string()]
+        }
+        _ => Vec::new(),
+    }
+}
 
 /// The --settings JSON: report_hooks, and each event in WAIT_EVENTS also arms `<flow_exe> wait`.
 pub fn settings(flow_exe: &Path) -> String {

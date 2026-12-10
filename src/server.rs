@@ -20,6 +20,7 @@ mod program_status;
 mod startup;
 mod timing;
 mod typing;
+mod versions;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -60,6 +61,7 @@ use master::MasterRecord;
 use pane_state::PaneState;
 use panes::forward_host_events;
 use pause_watch::PauseWatch;
+use versions::Versions;
 use watch::StoreWatch;
 
 pub use timing::Timing;
@@ -154,6 +156,8 @@ struct Server {
     sent_board: Option<Board>,
     sent_master: Option<ServerMsg>,
     known: HashSet<FlowId>,
+    /// Each agent program's version the start probe or a Claude Code pane's resume read.
+    versions: Versions,
     refreshed_at: Instant,
     config: Config,
     /// config.toml, looked at before every refresh.
@@ -243,6 +247,7 @@ pub fn run(
         sent_board: None,
         sent_master: None,
         known: HashSet::new(),
+        versions: Versions::seeded(&system.tools),
         refreshed_at: Instant::now(),
         config,
         configs,

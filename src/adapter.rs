@@ -8,6 +8,7 @@ pub mod transcript;
 
 use std::path::Path;
 
+use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -125,6 +126,15 @@ impl Adapter {
         }
     }
 
+    /// The arguments a resumed worker or master adds after its wiring, so it reads this launch's
+    /// instructions: Claude Code's `claude_code::resume_args` for its `version`; nothing for Codex.
+    pub fn resume_wiring(self, version: Option<&Version>) -> Vec<String> {
+        match self {
+            Adapter::ClaudeCode => claude_code::resume_args(version),
+            Adapter::Codex => Vec::new(),
+        }
+    }
+
     /// The arguments that make a plain session report to `<flow_exe> hook <name>`: no master
     /// waiter, no worker prompt, since it is the user's own; `trusted` as for `wiring`.
     pub fn plain_wiring(self, flow_exe: &Path, trusted: Option<&Path>) -> Vec<String> {
@@ -168,6 +178,18 @@ impl Adapter {
         }
     }
 
+    /// The environment a session with a waiter runs in: Claude Code's wake cap raised to
+    /// `claude_code::WAKE_CAP`; nothing for Codex, which wakes by typing.
+    pub fn waiter_env(self) -> Vec<(String, String)> {
+        match self {
+            Adapter::ClaudeCode => vec![(
+                claude_code::WAKE_CAP_ENV.to_string(),
+                claude_code::WAKE_CAP.to_string(),
+            )],
+            Adapter::Codex => Vec::new(),
+        }
+    }
+
     /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
     /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
     /// session resumes only by the one its hooks recorded at its first turn.
@@ -193,12 +215,14 @@ impl Adapter {
     /// its instructions; and,
     /// when it starts `fresh`, an opening prompt for a harness that hears of news only after its
     /// first turn (Codex: before it, its pane may still show a trust prompt, so saaio types nothing).
+    /// Resumed, it reads these instructions where its harness's `version` allows it.
     pub fn wire_master(
         self,
         mut argv: Vec<String>,
         flow_exe: &Path,
         instructions: &str,
         fresh: bool,
+        version: Option<&Version>,
     ) -> Vec<String> {
         let mut wiring = match self {
             Adapter::ClaudeCode => vec![
@@ -208,6 +232,9 @@ impl Adapter {
             Adapter::Codex => codex::hooks(flow_exe),
         };
         wiring.extend(self.instruct(instructions));
+        if !fresh {
+            wiring.extend(self.resume_wiring(version));
+        }
         let at = 1.min(argv.len());
         argv.splice(at..at, wiring);
         if fresh && self == Adapter::Codex {
@@ -448,11 +475,37 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     }
 
     #[test]
+    fn lets_a_claude_code_session_wake_past_its_default_cap() {
+        assert_eq!(
+            Adapter::ClaudeCode.waiter_env(),
+            [(
+                "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP".to_string(),
+                claude_code::WAKE_CAP.to_string()
+            )]
+        );
+        assert!(
+            Adapter::Codex.waiter_env().is_empty(),
+            "Codex has no waiter"
+        );
+    }
+
+    #[test]
+    fn only_claude_code_needs_its_system_prompt_record_off_on_resume() {
+        let current = semver::Version::new(2, 1, 340);
+        assert_eq!(
+            Adapter::ClaudeCode.resume_wiring(Some(&current)),
+            ["--system-prompt-snapshot", "off"]
+        );
+        assert!(Adapter::Codex.resume_wiring(Some(&current)).is_empty());
+    }
+
+    #[test]
     fn wires_each_master_its_own_way() {
         let exe = Path::new("/bin/saaio");
         let argv = || vec!["agent".to_string(), "-n".to_string(), "master".to_string()];
 
-        let claude = Adapter::ClaudeCode.wire_master(argv(), exe, "md", true);
+        let current = semver::Version::new(2, 1, 340);
+        let claude = Adapter::ClaudeCode.wire_master(argv(), exe, "md", true, Some(&current));
         assert_eq!(
             claude,
             [
@@ -466,11 +519,26 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
             ]
         );
 
-        let fresh = Adapter::Codex.wire_master(argv(), exe, "md", true);
+        let resumed = Adapter::ClaudeCode.wire_master(argv(), exe, "md", false, Some(&current));
+        assert_eq!(
+            resumed[3..7],
+            [
+                "--append-system-prompt",
+                "md",
+                "--system-prompt-snapshot",
+                "off"
+            ],
+            "a resumed master reads this launch's instructions"
+        );
+        let old = semver::Version::new(2, 1, 256);
+        let unknown = Adapter::ClaudeCode.wire_master(argv(), exe, "md", false, Some(&old));
+        assert_eq!(unknown, claude, "a Claude Code without the flag");
+
+        let fresh = Adapter::Codex.wire_master(argv(), exe, "md", true, Some(&current));
         let hooks = codex::hooks(exe);
         assert_eq!(fresh[1..=hooks.len()], hooks[..]);
         assert_eq!(fresh.last().map(String::as_str), Some(MASTER_OPENING));
-        let resumed = Adapter::Codex.wire_master(argv(), exe, "md", false);
+        let resumed = Adapter::Codex.wire_master(argv(), exe, "md", false, Some(&current));
         assert_eq!(resumed.last().map(String::as_str), Some("master"));
     }
 

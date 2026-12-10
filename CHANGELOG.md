@@ -28,6 +28,13 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- A Claude Code worker or master woken for news more than 8 times in a row without calling a tool,
+  such as a master noting each flow that stopped, no longer stops being woken. Claude Code 2.1.333
+  added that limit; saaio raises it to 100 ([agents.md](docs/agents.md#claude-code)).
+- A resumed Claude Code worker or master follows the instructions saaio gives it at this launch:
+  a stacked worker whose base merged targets its new base, and the master reads your latest
+  `master.md`. Before, Claude Code kept the instructions of the session's first launch. Needs
+  Claude Code 2.1.257 or later ([agents.md](docs/agents.md#claude-code)).
 - A Codex 0.174 worker held by one of Codex's startup dialogs, the folder trust dialog, the hooks
   review or the update prompt, turns `waiting` at once with the dialog's name, such as `the hooks
   review holds this worker`, instead of after 30 seconds ([flows.md](docs/flows.md#codex)).

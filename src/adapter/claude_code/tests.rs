@@ -632,3 +632,21 @@ mod properties {
         }
     }
 }
+
+#[test]
+fn turns_the_system_prompt_record_off_on_resume_where_it_can() {
+    let version = |text: &str| semver::Version::parse(text).unwrap();
+    let off = ["--system-prompt-snapshot", "off"];
+
+    assert_eq!(resume_args(Some(&version("2.1.257"))), off);
+    assert_eq!(resume_args(Some(&version("2.1.340"))), off);
+    assert_eq!(resume_args(Some(&version("3.0.0"))), off);
+    assert!(
+        resume_args(Some(&version("2.1.256"))).is_empty(),
+        "an unknown flag ends Claude Code at once"
+    );
+    assert!(
+        resume_args(None).is_empty(),
+        "a version saaio could not read"
+    );
+}
