@@ -27,8 +27,9 @@ pub(super) struct Outbox {
 
 impl Outbox {
     /// Starts the "conn <n> writer" thread on `stream`, whose writes time out after `write`; a
-    /// write that fails sends Event::Gone(conn) and ends it. Dropped, the Outbox lets the thread
-    /// write what is queued, then shut the stream down.
+    /// write that fails sends Event::Unwritable(conn) and ends it. Dropped, the Outbox lets the
+    /// thread write what is queued. Either way the thread shuts only the writing side, so what
+    /// the client sent stays readable.
     pub(super) fn start(
         conn: ConnId,
         mut stream: UnixStream,
@@ -43,12 +44,12 @@ impl Outbox {
         threads::spawn(format!("conn {conn} writer"), move || {
             for bytes in queue {
                 if stream.write_all(&bytes).is_err() {
-                    let _ = events.send(Event::Gone(conn));
-                    return;
+                    let _ = events.send(Event::Unwritable(conn));
+                    break;
                 }
                 written.fetch_sub(bytes.len(), Ordering::Relaxed);
             }
-            let _ = stream.shutdown(Shutdown::Both);
+            let _ = stream.shutdown(Shutdown::Write);
         })?;
         Ok(Outbox { frames, queued })
     }
@@ -75,6 +76,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
+    use crate::proto::ClientMsg;
 
     /// How long a write to a client that stopped reading blocks: far past any runner's hiccup, so
     /// a send that waited on one shows.
@@ -129,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn a_write_that_fails_says_the_connection_is_gone() {
+    fn a_write_that_fails_says_the_connection_is_unwritable() {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let (events, inbox) = mpsc::channel();
         let outbox = Outbox::start(7, ours, STALL, events).unwrap();
@@ -140,6 +142,21 @@ mod tests {
             .unwrap();
 
         let event = inbox.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert!(matches!(event, Event::Gone(7)), "{event:?}");
+        assert!(matches!(event, Event::Unwritable(7)), "{event:?}");
+    }
+
+    #[test]
+    fn shuts_only_the_writing_side_so_what_the_client_sent_stays_readable() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut reader = ours.try_clone().unwrap();
+        let (events, _inbox) = mpsc::channel();
+        drop(Outbox::start(7, ours, STALL, events).unwrap());
+
+        assert_eq!(proto::read_msg::<_, ServerMsg>(&mut theirs).unwrap(), None);
+        proto::write_msg(&mut theirs, &ClientMsg::StopServer).unwrap();
+        assert_eq!(
+            proto::read_msg::<_, ClientMsg>(&mut reader).unwrap(),
+            Some(ClientMsg::StopServer)
+        );
     }
 }

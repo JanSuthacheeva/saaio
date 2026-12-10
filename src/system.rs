@@ -205,6 +205,8 @@ mod tests {
         path
     }
 
+    /// A deadline only a failing probe reaches: a fresh script's first exec can take seconds on
+    /// a loaded Mac.
     fn soon() -> Instant {
         Instant::now() + Duration::from_secs(30)
     }
@@ -285,7 +287,7 @@ mod tests {
     #[test]
     fn a_tool_past_the_deadline_is_killed() {
         let dir = TempDir::new().unwrap();
-        let tool = script(dir.path(), "slow", "exec sleep 5");
+        let tool = script(dir.path(), "slow", "exec sleep 60");
         let started = Instant::now();
         let probe = run(
             tool.to_str().unwrap(),
@@ -293,16 +295,14 @@ mod tests {
             Instant::now() + Duration::from_millis(100),
         );
         assert_eq!(probe, Probe::Failed("no answer in time".to_string()));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
     fn a_tool_whose_child_keeps_its_output_open_still_answers_in_time() {
         let dir = TempDir::new().unwrap();
-        let tool = script(dir.path(), "forks", "sleep 30 & echo 1.0");
-        let started = Instant::now();
+        let tool = script(dir.path(), "forks", "sleep 60 & echo 1.0");
         let probe = run(tool.to_str().unwrap(), &[], soon());
         assert_eq!(probe, Probe::Version("1.0".to_string()));
-        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

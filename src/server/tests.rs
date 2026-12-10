@@ -17,7 +17,7 @@ use crate::adapter::Adapter;
 use crate::binaries::Binary;
 use crate::config::Agent;
 use crate::event::{Event as LogEvent, EventKind};
-use crate::fixtures::{self, executable};
+use crate::fixtures::{self, executable, warm_executable};
 use crate::id::FlowId;
 use crate::identity;
 use crate::launch::pane::HOSTED;
@@ -56,6 +56,7 @@ fn quick() -> Timing {
         unstarted: Duration::from_secs(30),
         hello: Duration::from_millis(500),
         write: Duration::from_secs(2),
+        linger: PATIENCE,
         // As long as the tests' patience, so a slow machine never mistakes a failed start for the
         // agent's own exit.
         resume_grace: PATIENCE,
@@ -309,7 +310,7 @@ fn tells_the_ui_where_the_masters_turn_stands_from_its_start() {
     });
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// A flow with a worktree at dir/<name>, as `saaio start` leaves it.
@@ -397,7 +398,7 @@ fn stuck_claude(dir: &Path, lines: &[&str]) -> Agent {
         "#!/bin/sh\nprintf '%s\\r\\n' {}\nexec cat\n",
         quoted.join(" ")
     );
-    executable(&path, &script);
+    warm_executable(&path, &script);
     Agent {
         command: vec![path.display().to_string()],
         prompt: None,
@@ -724,7 +725,7 @@ fn an_exited_idle_worker_keeps_its_state() {
     let flow = fold::fold(id, &store.events(id).unwrap(), None, 3).unwrap();
     assert_eq!(flow.state, State::Idle);
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -809,7 +810,7 @@ fn opens_a_pane_for_every_started_flow_and_marks_it_hosted() {
     });
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -868,7 +869,7 @@ fn a_worker_whose_start_cannot_be_recorded_never_starts() {
         "an agent the next server could not resume ran"
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -925,7 +926,30 @@ fn a_worker_whose_agent_could_not_start_starts_fresh_when_reopened() {
     assert_eq!(status_of(&panes, id), Some(PaneStatus::Running));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
+}
+
+#[test]
+fn a_worker_whose_fresh_start_cannot_open_after_a_failed_resume_blocks() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "missing", "shell");
+    let shell = Agent {
+        command: vec![dir.path().join("missing-agent").display().to_string()],
+        prompt: Some(String::new()),
+        adapter: None,
+        resume: Some(vec!["sh".into(), "-c".into(), "exit 23".into()]),
+    };
+    let (paths, handle) =
+        start_with_agents(dir.path(), BTreeMap::from([("shell".to_string(), shell)]));
+
+    wait_until("the worker's fresh start never blocked", || {
+        store.events(id).unwrap().iter().any(|event| {
+            matches!(&event.kind, EventKind::Blocked { reason }
+                if reason.starts_with("could not start the agent: could not start "))
+        })
+    });
+    stop(&paths, handle);
 }
 
 #[test]
@@ -958,7 +982,7 @@ fn closes_a_flow_pane_on_request_and_says_when_there_is_none() {
         "deliberately closing a working pane must not block its flow"
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
     assert_eq!(
         crate::client::close_flow(&paths.socket, csv, Duration::from_secs(1)).unwrap(),
         crate::client::Closing::NoServer
@@ -998,7 +1022,7 @@ fn closing_a_flow_that_does_not_exist_yet_never_keeps_it_from_opening() {
     let mut panes = Vec::new();
     wait_for(&mut ui, &mut panes, id, Some(&PaneStatus::Running));
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// Reads messages until the UI's pane list shows `want` for the flow.
@@ -1077,7 +1101,7 @@ fn reopens_an_exited_worker_but_refuses_finished_flows() {
     wait_for(&mut ui, &mut panes, done, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1113,7 +1137,7 @@ fn reopen_reads_an_end_event_before_the_board_refreshes() {
     wait_for(&mut ui, &mut panes, id, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1147,7 +1171,7 @@ fn reopen_refuses_to_launch_when_the_flow_log_is_unreadable() {
     wait_for(&mut ui, &mut panes, id, Some(&refused));
 
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1171,7 +1195,7 @@ fn ends_every_unfinished_flow_before_a_stop_when_asked() {
 
     proto::write_msg(&mut ui, &ClientMsg::EndFlows).unwrap();
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 
     let ends = |id: FlowId| {
         store
@@ -1209,7 +1233,7 @@ fn a_ui_that_attaches_again_starts_on_the_master() {
     assert_eq!(frame.key, PaneKey::Master);
     assert_eq!(frame.history, None);
     proto::write_msg(&mut again, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// Whether the server closed `stream` without a word.
@@ -1389,6 +1413,7 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
         )]),
         Timing {
             write: stall,
+            linger: Duration::ZERO,
             ..quick()
         },
         || 0,
@@ -1399,7 +1424,8 @@ fn a_ui_that_stops_reading_slows_nobody_and_is_dropped() {
     };
     let mut stuck = connect(&paths.socket, Role::Attach { size });
 
-    // Dropped once its writer waited `stall` on it: twice when a write got partway first.
+    // Muted once its writer waited `stall` on it (twice when a write got partway first), then
+    // dropped at the server's next look, since it lingers no time.
     let deadline = Instant::now() + 2 * stall + PATIENCE;
     while proto::write_msg(&mut stuck, &ClientMsg::Input(Vec::new())).is_ok() {
         assert!(Instant::now() < deadline, "the stuck ui was never dropped");
@@ -1454,6 +1480,42 @@ fn a_pane_that_prints_without_pause_slows_nobody() {
         );
     }
     stop(&paths, handle);
+}
+
+#[test]
+fn a_ui_that_hangs_up_right_after_stopserver_stops_the_server() {
+    let dir = TempDir::new().unwrap();
+    let flood = vec!["sh".into(), "-c".into(), "exec yes 0123456789abcdef".into()];
+    let (paths, handle) = start_with(
+        dir.path(),
+        Agent {
+            command: flood.clone(),
+            prompt: None,
+            adapter: None,
+            resume: Some(flood),
+        },
+    );
+    let size = Size { cols: 20, rows: 4 };
+    let mut ui = connect(&paths.socket, Role::Attach { size });
+    assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
+
+    // Frames it leaves unread fill its socket, the server's writer waits on it, and the hangup
+    // fails that write at once: as a UI quits with the prefix, Q, y on a busy machine. The pane
+    // changes every frame, so five looks without a byte more mean the socket is full.
+    let (mut unread, mut steady) = (0, 0);
+    wait_until("the server never filled the ui's socket", || {
+        let now = rustix::io::ioctl_fionread(&ui).unwrap();
+        steady = if now > 0 && now == unread {
+            steady + 1
+        } else {
+            0
+        };
+        unread = now;
+        steady == 5
+    });
+    proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    drop(ui);
+    joined(handle);
 }
 
 #[test]
@@ -1702,7 +1764,7 @@ fn a_second_ui_takes_over_and_an_old_protocol_is_refused() {
     );
 
     proto::write_msg(&mut second, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1804,7 +1866,7 @@ fn starts_the_master_fresh_when_its_session_cannot_be_resumed() {
         }
     }
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -1831,6 +1893,12 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
     let mut ui = connect(&paths.socket, Role::Attach { size });
     assert!(matches!(recv(&mut ui), ServerMsg::Welcome { .. }));
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
+    joined(handle);
+}
+
+/// Waits for the server thread to end, at most PATIENCE, and fails if it failed.
+fn joined(handle: thread::JoinHandle<Result<()>>) {
+    wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
 }
 
@@ -1984,7 +2052,7 @@ fn types_the_masters_message_into_an_idle_codex_worker_once() {
         },
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
@@ -2023,7 +2091,7 @@ fn never_types_into_a_session_that_had_no_turn_or_a_claude_worker() {
         },
     );
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 /// A Claude Code stand-in that keeps each line typed into it in `typed` and, as its prompt hook
@@ -2358,7 +2426,7 @@ fn passes_on_what_the_pane_in_view_copies_and_nothing_else() {
     };
     assert_eq!(copied, "hi", "the worker is not in view");
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 fn now() -> u64 {
@@ -2619,7 +2687,7 @@ fn close_within_the_grace(transcript: bool) {
     assert!(!folder.join("fresh").exists(), "reopened fresh");
     assert!(!folder.join("resumed").exists(), "reopened as a resume");
     proto::write_msg(&mut ui, &ClientMsg::StopServer).unwrap();
-    handle.join().unwrap().unwrap();
+    joined(handle);
 }
 
 #[test]
