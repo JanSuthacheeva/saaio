@@ -224,6 +224,8 @@ pub fn run(
     // Before the bind: a client may signal the server as soon as it can connect.
     let (events, inbox) = mpsc::channel();
     stop_on_signals(events.clone())?;
+    // Before the bind too: once a client can connect, server.log may already be gone.
+    let log = Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log));
     let listener = bind(&paths.socket)?;
     server_log::write(clock(), &started(system));
     write_defaults(paths, clock);
@@ -262,7 +264,7 @@ pub fn run(
         pauses: PauseWatch::default(),
         trust: paths.trust.clone(),
         claude_home: paths.claude_home.clone(),
-        log: Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log)),
+        log,
     };
     server.open_master(start);
     server.refresh();
