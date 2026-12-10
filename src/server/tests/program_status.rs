@@ -268,7 +268,7 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
     };
     let agents = BTreeMap::from([("codex-sign-in".to_string(), codex)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let sign_in = super::super::startup::dialog_question(Some(Need::Auth), None);
+    let sign_in = super::super::startup::dialog_question(None, Some(Need::Auth), None);
 
     wait_until("the sign-in never waited", || {
         waits_on(&store, id, &sign_in) > 0
@@ -277,6 +277,80 @@ fn a_sign_in_before_a_codex_workers_first_turn_waits_at_once_and_never_stalls() 
 
     assert_eq!(waits_on(&store, id, &sign_in), 1);
     assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_startup_dialogs_own_record_before_a_codex_workers_first_turn_waits_at_once_naming_it() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "hooks", "codex-hooks");
+    let script = dir.path().join("hooks-codex");
+    let raw = fixture("program_status/fixtures/codex-0.174-startup.raw");
+    warm_executable(
+        &script,
+        &format!("#!/bin/sh\ncat '{raw}'\nexec cat > /dev/null\n"),
+    );
+    let codex = Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::Codex),
+        resume: None,
+    };
+    let grace = Duration::from_secs(2);
+    let timing = Timing {
+        first_turn_grace: grace,
+        ..quick()
+    };
+    let agents = BTreeMap::from([("codex-hooks".to_string(), codex)]);
+    let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
+    let asked = "the hooks review holds this worker: answer it in its pane";
+
+    wait_until("the hooks review never waited", || {
+        waits_on(&store, id, asked) > 0
+    });
+    thread::sleep(grace + WATCH_EVERY * 2);
+
+    assert_eq!(waits_on(&store, id, asked), 1);
+    assert_eq!(super::stall_questions(&store, id), Vec::<String>::new());
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_startup_dialog_of_a_resumed_worker_keeps_the_question_it_waits_on() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "asks", "codex-update");
+    let asked = "Which approach: A or B?";
+    store
+        .append(id, &LogEvent::new(2, EventKind::waiting(asked)))
+        .unwrap();
+    let script = dir.path().join("update-codex");
+    let shown = dir.path().join("shown");
+    warm_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf '\\033]7501;state=blocked:app=codex:kind=permission:id=startup/update\\033\\\\'\ntouch '{}'\nexec cat > /dev/null\n",
+            shown.display()
+        ),
+    );
+    let codex = Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::Codex),
+        resume: Some(vec![script.display().to_string()]),
+    };
+    let agents = BTreeMap::from([("codex-update".to_string(), codex)]);
+
+    fs::remove_file(&shown).unwrap();
+    let (paths, handle) = start_timed(dir.path(), agents, quick(), || 0);
+
+    wait_until("the update prompt never showed", || shown.exists());
+    thread::sleep(WATCH_EVERY * 4);
+
+    let update =
+        super::super::startup::dialog_question(Some("update"), Some(Need::Permission), None);
+    assert_eq!(waits_on(&store, id, &update), 0);
     stop(&paths, handle);
 }
 
@@ -301,8 +375,7 @@ fn a_trust_question_before_a_claude_code_workers_first_turn_waits_at_once() {
     };
     let agents = BTreeMap::from([("claude-trust".to_string(), claude)]);
     let (paths, handle) = start_timed(dir.path(), agents, timing, || 0);
-    let asked =
-        "a permission dialog holds the first turn (trust this folder): answer it in its pane";
+    let asked = "a permission dialog holds this worker (trust this folder): answer it in its pane";
 
     wait_until("the dialog never waited", || {
         waits_on(&store, id, asked) > 0
