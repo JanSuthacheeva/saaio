@@ -1956,12 +1956,8 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
 fn joined(handle: thread::JoinHandle<Result<()>>) {
     wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
-    let start = Instant::now();
-    while !threads::running_here().is_empty() && start.elapsed() < PATIENCE {
-        thread::sleep(Duration::from_millis(10));
-    }
     assert_eq!(
-        threads::running_here(),
+        threads::still_running_after(PATIENCE),
         Vec::<String>::new(),
         "threads still running after the server stopped"
     );

@@ -26,7 +26,7 @@ where
 }
 
 #[cfg(test)]
-pub use watch::{running_here, watch_here};
+pub use watch::{running_here, still_running_after, watch_here};
 
 /// Tests only: which threads a test started, directly or through the threads it started.
 #[cfg(test)]
@@ -34,6 +34,8 @@ mod watch {
     use std::cell::Cell;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static RUNNING: Mutex<Vec<(u64, u64, String)>> = Mutex::new(Vec::new());
@@ -64,6 +66,18 @@ mod watch {
             .collect();
         names.sort();
         names
+    }
+
+    /// Waits at most `limit` for the current owner's threads to end; the ones still running.
+    pub fn still_running_after(limit: Duration) -> Vec<String> {
+        let deadline = Instant::now() + limit;
+        loop {
+            let left = running_here();
+            if left.is_empty() || Instant::now() >= deadline {
+                return left;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn running() -> std::sync::MutexGuard<'static, Vec<(u64, u64, String)>> {

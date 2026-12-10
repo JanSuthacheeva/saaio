@@ -505,7 +505,7 @@ fn signal_group(pid: Pid, signal: Signal) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
     use std::thread;
     use std::time::Instant;
@@ -689,10 +689,10 @@ mod tests {
             host.close(&key);
 
             assert!(pump(&mut host, &rx, TEST_LIMIT).is_some());
-            while !threads::running_here().is_empty() && closed.elapsed() < TEST_LIMIT {
-                thread::sleep(Duration::from_millis(10));
-            }
-            assert_eq!(threads::running_here(), Vec::<String>::new());
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
+            );
             assert!(closed.elapsed() < CLOSE_GRACE, "{:?}", closed.elapsed());
         });
     }
@@ -729,10 +729,18 @@ mod tests {
     #[test]
     fn a_pseudo_terminal_that_never_opens_fails_its_pane_in_time() {
         in_time(|| {
+            threads::watch_here();
             let (events, _rx) = mpsc::channel();
-            let never: OpenPty = Arc::new(|_| -> Result<PtyPair> {
-                loop {
-                    thread::park();
+            let released = Arc::new(AtomicBool::new(false));
+            let opener = Arc::new(Mutex::new(None));
+            let never: OpenPty = Arc::new({
+                let (released, opener) = (released.clone(), opener.clone());
+                move |_| -> Result<PtyPair> {
+                    *opener.lock().unwrap() = Some(thread::current());
+                    while !released.load(Ordering::SeqCst) {
+                        thread::park();
+                    }
+                    bail!("released")
                 }
             });
             let limit = Duration::from_secs(1);
@@ -750,6 +758,14 @@ mod tests {
                 Some(&PaneStatus::Failed {
                     reason: reason.to_string()
                 })
+            );
+            released.store(true, Ordering::SeqCst);
+            if let Some(opener) = opener.lock().unwrap().take() {
+                opener.unpark();
+            }
+            assert_eq!(
+                threads::still_running_after(TEST_LIMIT / 2),
+                Vec::<String>::new()
             );
         });
     }

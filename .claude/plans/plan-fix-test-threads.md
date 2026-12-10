@@ -87,6 +87,11 @@ starts. Two test-only functions:
     pub fn running_here() -> Vec<String>
     // The names of the current owner's threads still running, sorted; empty without one.
 
+    #[cfg(test)]
+    pub fn still_running_after(limit: Duration) -> Vec<String>
+    // Waits at most `limit` for the current owner's threads to end; the ones still running.
+    // The one wait `joined`, the host tests and the probe test share.
+
 The record is removed by a guard dropped as the body returns or unwinds, so a panicking thread
 counts as ended. The server tests' `start_timed` calls `watch_here()` and starts the server's run
 thread through `threads::spawn("server", ...)`; `joined` (every server test stops through it) then
@@ -175,7 +180,7 @@ test kills it, so the reader sees the pipe's end.
   (`current_exe`) on an `#[ignore]`d helper test, which starts and stops a server and then waits,
   sends it SIGTERM once the helper says its server stopped, and sees it end by SIGTERM (fails
   today: it lives on until killed)
-- [ ] Release the parked opener in `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time`
+- [x] Release the parked opener in `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time`
   and kill the `sleep` in `a_tool_whose_child_keeps_its_output_open_still_answers_in_time`
 - [ ] Add this plan to CLAUDE.md's list of plans
 - [ ] End-to-end: run the reproduction again (the instrumentation, then

@@ -194,6 +194,7 @@ fn version_of(line: &str) -> String {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use rustix::process::{Pid, Signal, kill_process};
     use tempfile::TempDir;
 
     use super::*;
@@ -301,8 +302,18 @@ mod tests {
     #[test]
     fn a_tool_whose_child_keeps_its_output_open_still_answers_in_time() {
         let dir = TempDir::new().unwrap();
-        let tool = script(dir.path(), "forks", "sleep 60 & echo 1.0");
+        let pid = dir.path().join("pid");
+        let forks = format!("sleep 60 & echo $! > {}; echo 1.0", pid.display());
+        let tool = script(dir.path(), "forks", &forks);
+        threads::watch_here();
+
         let probe = run(tool.to_str().unwrap(), &[], soon());
+
         assert_eq!(probe, Probe::Version("1.0".to_string()));
+        let sleep = std::fs::read_to_string(&pid).unwrap();
+        let sleep = Pid::from_raw(sleep.trim().parse().unwrap()).unwrap();
+        kill_process(sleep, Signal::KILL).unwrap();
+        let limit = Duration::from_secs(30);
+        assert_eq!(threads::still_running_after(limit), Vec::<String>::new());
     }
 }
