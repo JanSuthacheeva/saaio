@@ -182,7 +182,7 @@ test kills it, so the reader sees the pipe's end.
   today: it lives on until killed)
 - [x] Release the parked opener in `a_pseudo_terminal_that_never_opens_fails_its_pane_in_time`
   and kill the `sleep` in `a_tool_whose_child_keeps_its_output_open_still_answers_in_time`
-- [ ] Add this plan to CLAUDE.md's list of plans
-- [ ] End-to-end: run the reproduction again (the instrumentation, then
+- [x] Add this plan to CLAUDE.md's list of plans
+- [x] End-to-end: run the reproduction again (the instrumentation, then
   `target/debug/deps/saaio-<hash> --quiet`) and see `0 left`; run a test binary on the server
   tests, send it SIGTERM after its first servers stopped, and see it end
