@@ -223,7 +223,9 @@ Isolated review of `main...HEAD` (2026-12-08), against this plan.
   the worker through `saaio wait`.
 - An Esc at the prompt while background subagents run: the plan's argument rests on Claude Code
   reporting `working`, never `idle`, until they end; an Esc in that window is not recorded.
-  Recommendation: leave, note it if a run ever shows a stuck `delegated` after an Esc.
+  Settled by `plan-cc-interrupt-stopfailure.md` (2026-12-09): an Esc mid-turn runs Claude Code's
+  Interrupt hook (2.1.335), recorded `idle interrupted`; an Esc after a delegated Stop runs no hook
+  and stops nothing, so the flow rightly stays `delegated`.
 - The known edge stays: a subagent waiting on its own shell is listed as a shell, so that Stop
   records `idle`/`done` and wakes the master early (the end-to-end run shows it at +63.2s).
   Recommendation: leave as planned; the ROADMAP subagent-hooks item is the real fix.

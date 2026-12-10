@@ -228,7 +228,7 @@ pub fn run(
     // Before the bind: a client may signal the server as soon as it can connect.
     let (events, inbox) = mpsc::channel();
     stop_on_signals(events.clone())?;
-    // Before the bind too: a client may delete server.log as soon as it can connect.
+    // Before the bind too: once a client can connect, server.log may already be gone.
     let log = Some(server_log::path(&paths.socket)).filter(|log| server_log::writes_to(log));
     let listener = bind(&paths.socket)?;
     server_log::write(clock(), &started(system));

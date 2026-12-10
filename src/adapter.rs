@@ -19,6 +19,9 @@ use crate::workflow::Workflow;
 /// The longest text an adapter puts into an event: a question, a reason, a description.
 pub const REPORT_TEXT_LIMIT: usize = 200;
 
+/// The note an interrupted turn's Idle carries, in every harness.
+pub const INTERRUPTED: &str = "interrupted";
+
 /// What a worker is told about the master, added to its instructions: the master's messages arrive
 /// as hook feedback or as a prompt saaio types in, which it would rightly not take as the user's
 /// words otherwise.
@@ -197,12 +200,12 @@ impl Adapter {
         }
     }
 
-    /// True when the harness runs a hook on an interrupt (Codex's Interrupt); false when only its
-    /// status report says so (Claude Code).
-    pub fn hooks_interrupt(self) -> bool {
+    /// True when the harness runs a hook on a turn that failed (Claude Code's StopFailure); false
+    /// when only its status report says so (Codex).
+    pub fn hooks_failed_turn(self) -> bool {
         match self {
-            Adapter::ClaudeCode => false,
-            Adapter::Codex => true,
+            Adapter::ClaudeCode => true,
+            Adapter::Codex => false,
         }
     }
 
@@ -295,7 +298,8 @@ impl Adapter {
     }
 
     /// What the turn that just failed failed on, read from the session's transcript; None when
-    /// the harness writes no reason there or the turn's end is not written yet. `last_line` reads
+    /// the harness writes no reason there or the turn's end is not written yet. The server asks
+    /// it only for a harness that runs no hook on a failed turn. `last_line` reads
     /// the last line that matches in `transcript`; it is called only for Codex.
     pub fn turn_error(
         self,
@@ -593,6 +597,12 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         assert!(!Adapter::ClaudeCode.asks(&bash));
         assert!(!Adapter::ClaudeCode.asks(&permission));
         assert!(!Adapter::Codex.asks(&ask));
+    }
+
+    #[test]
+    fn only_claude_code_hooks_a_failed_turn() {
+        assert!(Adapter::ClaudeCode.hooks_failed_turn());
+        assert!(!Adapter::Codex.hooks_failed_turn());
     }
 
     #[test]

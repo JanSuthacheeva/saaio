@@ -1,6 +1,7 @@
 //! Tests of `claude_code`: recorded payloads as flow events and turns, the `--settings` hooks
 
 use super::*;
+use crate::adapter::REPORT_TEXT_LIMIT;
 use crate::workflow::Phase;
 
 fn fixture(name: &str) -> Value {
@@ -411,6 +412,79 @@ fn a_prompt_or_compaction_begins_a_turn_and_a_stop_or_its_end_leaves_it_idle() {
 }
 
 #[test]
+fn an_interrupt_leaves_the_turn_idle_however_it_came() {
+    let interrupted = vec![EventKind::Idle {
+        note: INTERRUPTED.to_string(),
+    }];
+    assert_eq!(events("interrupt"), interrupted, "an Esc mid-answer");
+    assert_eq!(
+        events("interrupt_dialog"),
+        interrupted,
+        "an Esc on a dialog"
+    );
+    assert_eq!(turn(&fixture("interrupt")), Some(Turn::Idle));
+    assert_eq!(turn(&fixture("interrupt_dialog")), Some(Turn::Idle));
+    let mut subagent = fixture("interrupt");
+    subagent["agent_id"] = json!("a939a6772fbea50e7");
+    assert_eq!(translate(&subagent, &phases()), vec![]);
+    assert_eq!(turn(&subagent), None, "not the session's turn");
+}
+
+#[test]
+fn a_failed_turn_is_blocked_on_its_error_and_ends_the_turn() {
+    let blocked = |reason: &str| {
+        vec![EventKind::Blocked {
+            reason: reason.to_string(),
+        }]
+    };
+    assert_eq!(
+        events("stop_failure_rate_limit"),
+        blocked(
+            "turn failed: rate_limit: API Error: Server is temporarily limiting requests \
+             (not your usage limit) · Rate limited"
+        )
+    );
+    let server_error = events("stop_failure_server_error");
+    assert!(
+        matches!(&server_error[..], [EventKind::Blocked { reason }]
+            if reason.starts_with("turn failed: server_error: API Error: 529 Overloaded.")),
+        "{server_error:?}"
+    );
+    assert_eq!(turn(&fixture("stop_failure_rate_limit")), Some(Turn::Ended));
+    assert_eq!(
+        turn(&fixture("stop_failure_server_error")),
+        Some(Turn::Ended)
+    );
+    let mut subagent = fixture("stop_failure_rate_limit");
+    subagent["agent_id"] = json!("a939a6772fbea50e7");
+    assert_eq!(translate(&subagent, &phases()), vec![]);
+    assert_eq!(turn(&subagent), None, "not the session's turn");
+}
+
+#[test]
+fn a_failure_without_a_message_or_an_error_still_says_it_failed() {
+    let mut bare = fixture("stop_failure_rate_limit");
+    bare["last_assistant_message"] = json!("  ");
+    assert_eq!(failure(&bare), "turn failed: rate_limit");
+    bare.as_object_mut()
+        .unwrap()
+        .remove("last_assistant_message");
+    assert_eq!(failure(&bare), "turn failed: rate_limit");
+    let mut unknown = fixture("stop_failure_rate_limit");
+    unknown.as_object_mut().unwrap().remove("error");
+    assert_eq!(
+        failure(&unknown),
+        "turn failed: unknown: API Error: Server is temporarily limiting requests \
+         (not your usage limit) · Rate limited"
+    );
+    let mut long = fixture("stop_failure_server_error");
+    long["last_assistant_message"] = json!("x".repeat(500));
+    let cut_short = failure(&long);
+    assert_eq!(cut_short.chars().count(), REPORT_TEXT_LIMIT);
+    assert!(cut_short.starts_with("turn failed: server_error: xxx"));
+}
+
+#[test]
 fn ignores_events_and_shapes_it_does_not_know() {
     let phases = phases();
     assert_eq!(translate(&json!({}), &phases), vec![]);
@@ -448,10 +522,15 @@ fn wires_every_event_to_flow_hook_claude_code() {
         assert_eq!(handler["args"], json!(["hook", "claude-code"]), "{event}");
     }
     assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-    assert_eq!(settings["hooks"]["Stop"][0].get("matcher"), None);
+    assert_eq!(EVENTS.len(), 10);
+    for event in ["Stop", "StopFailure", "Interrupt"] {
+        assert_eq!(settings["hooks"][event][0].get("matcher"), None, "{event}");
+    }
     let timeout = |event: &str| settings["hooks"][event][0]["hooks"][0]["timeout"].clone();
     assert_eq!(timeout("PreToolUse"), TOOL_HOOK_TIMEOUT_SECS);
     assert_eq!(timeout("PostToolUse"), HOOK_TIMEOUT_SECS);
+    assert_eq!(timeout("StopFailure"), HOOK_TIMEOUT_SECS);
+    assert_eq!(timeout("Interrupt"), HOOK_TIMEOUT_SECS);
 }
 
 #[test]
@@ -492,7 +571,16 @@ fn every_session_waits_for_news_at_its_start_and_each_turn_end() {
     let worker: Value = serde_json::from_str(&settings(Path::new("/bin/saaio"))).unwrap();
     let master: Value = serde_json::from_str(&master_settings(Path::new("/bin/saaio"))).unwrap();
 
-    for event in ["SessionStart", "Stop"] {
+    assert_eq!(WAIT_EVENTS, ["SessionStart", "Stop", "StopFailure"]);
+    assert_eq!(
+        worker["hooks"]["Interrupt"][0]["hooks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "an Interrupt's waiter would never wake it and take over from one that does"
+    );
+    for event in WAIT_EVENTS {
         let hooks = worker["hooks"][event][0]["hooks"].as_array().unwrap();
         assert_eq!(hooks.last().unwrap(), &waiter(json!(["wait"])), "{event}");
         let hooks = master["hooks"][event][0]["hooks"].as_array().unwrap();
