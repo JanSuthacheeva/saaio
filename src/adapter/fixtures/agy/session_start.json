@@ -1,0 +1,13 @@
+{
+ "artifactDirectoryPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000006",
+ "conversationId": "0a910000-0000-4000-8000-000000000006",
+ "cwd": "/work/shop",
+ "hookEventName": "SessionStart",
+ "lastUserInput": "Answer with the single letter A.",
+ "modelName": "gemini-4-hydrogen-low",
+ "rootConversationId": "0a910000-0000-4000-8000-000000000006",
+ "transcriptPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000006/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/work/shop"
+ ]
+}

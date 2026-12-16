@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::{created_merge_request, tool_call};
-use crate::adapter::{Adapter, INTERRUPTED, Turn, cut};
+use crate::adapter::{Adapter, INTERRUPTED, Turn, cut, typed_skill};
 use crate::event::{Choice, EventKind, Question};
 use crate::workflow::Workflow;
 
@@ -379,12 +379,6 @@ fn task_counts(result: &str) -> Option<(u32, u32)> {
     }
     let (done, total) = counts.split_once('/')?;
     Some((done.parse().ok()?, total.parse().ok()?))
-}
-
-/// The skill a prompt typed as "/name args" names.
-fn typed_skill(prompt: &str) -> Option<&str> {
-    let first = prompt.split_whitespace().next()?;
-    first.strip_prefix('/').filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]

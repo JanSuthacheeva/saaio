@@ -491,28 +491,51 @@ fn pointers(value: &Value, at: &str, all: &mut Vec<String>) {
     }
 }
 
-/// A recorded payload from src/adapter/fixtures/<harness> with up to three of its fields
-/// replaced by any JSON value, nested ones included.
-pub fn hook_payload(harness: &str) -> impl Strategy<Value = String> {
+/// The files with `extension` in src/adapter/fixtures/<harness>, by name.
+fn recorded(harness: &str, extension: &str) -> Vec<String> {
     let folder = format!(
         "{}/src/adapter/fixtures/{harness}",
         env!("CARGO_MANIFEST_DIR")
     );
-    let mut payloads = std::fs::read_dir(&folder)
-        .expect("the recorded payloads")
-        .map(|entry| entry.expect("a recorded payload").path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .map(|path| {
-            let text = std::fs::read_to_string(&path).expect("a recorded payload");
-            serde_json::from_str::<Value>(&text).expect("a recorded payload is JSON")
-        })
+    let mut paths = std::fs::read_dir(&folder)
+        .expect("the recorded fixtures")
+        .map(|entry| entry.expect("a recorded fixture").path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
         .collect::<Vec<_>>();
-    payloads.sort_by_key(Value::to_string);
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| std::fs::read_to_string(path).expect("a recorded fixture"))
+        .collect()
+}
+
+/// A recorded payload from src/adapter/fixtures/<harness> with up to three of its fields
+/// replaced by any JSON value, nested ones included.
+pub fn hook_payload(harness: &str) -> impl Strategy<Value = String> {
+    let payloads = recorded(harness, "json")
+        .iter()
+        .map(|text| serde_json::from_str::<Value>(text).expect("a recorded payload is JSON"))
+        .collect();
+    swapped(payloads)
+}
+
+/// A line of a recorded transcript from src/adapter/fixtures/<harness> (its `.jsonl` files) with
+/// up to three of its fields replaced by any JSON value.
+pub fn transcript_line(harness: &str) -> impl Strategy<Value = String> {
+    let lines = recorded(harness, "jsonl")
+        .iter()
+        .flat_map(|text| text.lines())
+        .map(|line| serde_json::from_str::<Value>(line).expect("a transcript line is JSON"))
+        .collect();
+    swapped(lines)
+}
+
+/// One of `values` as text, with up to three of its fields replaced by any JSON value, nested
+/// ones included.
+fn swapped(mut values: Vec<Value>) -> impl Strategy<Value = String> {
+    values.sort_by_key(Value::to_string);
     let swaps = prop::collection::vec((any::<prop::sample::Index>(), json()), 0..=3);
-    (prop::sample::select(payloads), swaps).prop_map(|(mut payload, swaps)| {
+    (prop::sample::select(values), swaps).prop_map(|(mut payload, swaps)| {
         for (at, value) in swaps {
             let mut all = Vec::new();
             pointers(&payload, "", &mut all);
