@@ -31,6 +31,8 @@ pub(super) struct PaneState {
     /// The program's last status report (OSC 7501); None until it sends one, after a `clear`
     /// and in a pane reopened since.
     pub(super) status: Option<Report>,
+    /// The program reported itself at rest since it opened, so it is past its start.
+    pub(super) rested: bool,
     /// A turn began in it since it opened, as its busy mark said once; never stalled then.
     pub(super) began: bool,
     /// The server recorded its flow waiting on a dialog or a stalled start since it opened, so a
@@ -48,6 +50,7 @@ static UNTOUCHED: PaneState = PaneState {
     line_at: None,
     dismissed: None,
     status: None,
+    rested: false,
     began: false,
     waits_at_start: false,
 };

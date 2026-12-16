@@ -1,4 +1,5 @@
-//! agy panes: the plugin written before they start
+//! agy panes: the plugin written before they start, the sign-in report at every start, news held until
+//! the prompt
 
 use super::*;
 
@@ -7,7 +8,7 @@ use super::*;
 fn fake_agy(dir: &Path, body: &str) -> Agent {
     let script = dir.join("fake-agy");
     let hooks = dir.join(PLUGIN).join("hooks.json");
-    warm_executable(
+    executable(
         &script,
         &format!(
             "#!/bin/sh\ncat '{}' > hooks\n{body}\nexec cat > typed\n",
@@ -48,6 +49,114 @@ fn writes_the_plugin_before_an_agy_worker_starts_and_never_over_an_edit() {
     wait_until("the edit was lost", || {
         seen("pdf").is_ok_and(|hooks| hooks == "mine")
     });
+    stop(&paths, handle);
+}
+
+/// agy's reports at a start, as printf writes them: the sign-in, its prompt.
+const SIGN_IN: &str = r"printf '\033]7501;state=blocked:kind=auth:app=antigravity\033\\'";
+const TRUST: &str = r"printf '\033]7501;state=blocked:kind=permission:app=antigravity\033\\'";
+const IDLE: &str = r"printf '\033]7501;state=idle:app=antigravity\033\\'";
+const UNTIL_GO: &str = "while [ ! -e go ]; do sleep 0.02; done";
+
+/// An agy worker that had a turn, with a message from the master queued, opened as `body` says.
+fn told_worker(
+    dir: &Path,
+    body: &str,
+    timing: Timing,
+) -> (ServerPaths, thread::JoinHandle<Result<()>>) {
+    let store = Store::at(dir.to_path_buf());
+    let id = started_flow(&store, dir, "csv", "agy");
+    had_a_turn(&store, id);
+    tell(&store, id, "Tabs.");
+    let server = start_timed(dir, agents(fake_agy(dir, body)), timing, || 0);
+    wait_until("the worker never started", || {
+        dir.join("csv/hooks").exists()
+    });
+    server
+}
+
+#[test]
+fn holds_news_until_agy_reports_its_prompt() {
+    let dir = TempDir::new().unwrap();
+    let only_at_its_prompt = Timing {
+        quiet: PATIENCE * 2,
+        ..quick()
+    };
+    let body = format!("{SIGN_IN}\n{UNTIL_GO}\n{IDLE}");
+    let (paths, handle) = told_worker(dir.path(), &body, only_at_its_prompt);
+    let store = Store::at(dir.path().to_path_buf());
+    let id = store.logs().0[0].id;
+
+    thread::sleep(WATCH_EVERY * 3);
+    assert_eq!(store.delivered(id), 0, "typed before its prompt");
+    fs::write(dir.path().join("csv/go"), "").unwrap();
+
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    stop(&paths, handle);
+}
+
+#[test]
+fn types_news_into_an_agy_that_reports_nothing_once_it_was_open_for_a_while() {
+    let dir = TempDir::new().unwrap();
+    let (paths, handle) = told_worker(dir.path(), "", quick());
+
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    stop(&paths, handle);
+}
+
+fn questions(store: &Store, id: FlowId) -> Vec<String> {
+    let events = store.events(id).unwrap();
+    events
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Waiting { question, .. } => Some(question),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_agy_worker_waits_on_its_trust_dialog_but_not_on_the_sign_in_before_it() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "csv", "agy");
+    let agy = fake_agy(dir.path(), &format!("{SIGN_IN}\nsleep 0.1\n{TRUST}"));
+    let timing = Timing {
+        first_turn_grace: PATIENCE,
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents(agy), timing, || 0);
+
+    wait_until("it never waited", || !questions(&store, id).is_empty());
+
+    assert_eq!(
+        questions(&store, id),
+        ["a permission dialog holds this worker: answer it in its pane"]
+    );
+    stop(&paths, handle);
+}
+
+#[test]
+fn an_agy_sign_in_that_lasts_ends_as_a_stalled_start() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "csv", "agy");
+    let agy = fake_agy(dir.path(), &format!("{SIGN_IN}\necho Sign in with Google"));
+    let timing = Timing {
+        // Long enough for a slow machine to have shown the screen.
+        first_turn_grace: Duration::from_secs(3),
+        ..quick()
+    };
+    let (paths, handle) = start_timed(dir.path(), agents(agy), timing, || 0);
+
+    wait_until("it never waited", || !questions(&store, id).is_empty());
+
+    let question = &questions(&store, id)[0];
+    assert!(
+        question.starts_with("no turn began after launch"),
+        "{question}"
+    );
+    assert!(question.contains("Sign in with Google"), "{question}");
     stop(&paths, handle);
 }
 

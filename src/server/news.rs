@@ -1,8 +1,10 @@
-//! News typed into the idle pane of a session that cannot wake itself: a Codex worker or master
+//! News typed into the idle pane of a session that cannot wake itself: a Codex or agy worker or
+//! master
 
 use std::time::{Duration, Instant};
 
 use super::Server;
+use crate::adapter::Adapter;
 use crate::deliver::{self, WorkerNews};
 use crate::proto::{PaneKey, PaneStatus};
 use crate::server_log;
@@ -13,8 +15,8 @@ use crate::wake;
 
 impl Server {
     /// Types the news of each session that cannot wake itself into its pane, when it sits idle at
-    /// its prompt and nobody typed there for `timing.quiet`: a Codex worker's messages from the
-    /// master, a Codex master's stopped flows. A busy session gets them from its Stop hook instead.
+    /// its prompt and nobody typed there for `timing.quiet`: a Codex or agy worker's messages from
+    /// the master, such a master's stopped flows. A busy session gets them from its Stop hook instead.
     pub(super) fn deliver_news(&mut self) {
         let now = Instant::now();
         let running = self
@@ -27,7 +29,8 @@ impl Server {
             .filter_map(|key| self.server_delivered(&key).map(|waiter| (key, waiter)))
             .filter(|(key, waiter)| {
                 let busy = self.store.busy(waiter);
-                quiet(busy, self.pane(key).typed_at, now, self.timing.quiet)
+                self.past_start(key, now)
+                    && quiet(busy, self.pane(key).typed_at, now, self.timing.quiet)
             })
             .collect();
         for (key, waiter) in due {
@@ -41,6 +44,20 @@ impl Server {
                 );
             }
         }
+    }
+
+    /// Whether the pane's program takes what is typed into it: at once, except for a harness that
+    /// reports its prompt (`Adapter::reports_prompt`).
+    pub(super) fn past_start(&self, key: &PaneKey, now: Instant) -> bool {
+        let pane = self.pane(key);
+        !pane.adapter.is_some_and(Adapter::reports_prompt)
+            || at_prompt(
+                pane.rested,
+                pane.status.is_some(),
+                pane.opened_at,
+                now,
+                self.timing.quiet,
+            )
     }
 
     /// The waiter whose news the server types into this pane: a session whose adapter does not
@@ -83,6 +100,24 @@ impl Server {
     }
 }
 
+/// True when a program that reports its prompt reached it: it reported itself at rest once, or it
+/// reports nothing and was open for `wait`. One that reports anything else shows a dialog, which
+/// an Enter would answer.
+fn at_prompt(
+    rested: bool,
+    reports: bool,
+    opened_at: Option<Instant>,
+    now: Instant,
+    wait: Duration,
+) -> bool {
+    rested || (!reports && open_for(opened_at, now, wait))
+}
+
+/// True when a pane opened at least `wait` ago.
+pub(super) fn open_for(opened_at: Option<Instant>, now: Instant, wait: Duration) -> bool {
+    opened_at.is_some_and(|at| now.duration_since(at) >= wait)
+}
+
 /// True when the server may type into a session: not running a turn, and no key typed into its
 /// pane within `wait`.
 pub(super) fn quiet(busy: Busy, typed_at: Option<Instant>, now: Instant, wait: Duration) -> bool {
@@ -121,6 +156,27 @@ mod tests {
             "typed into lately"
         );
         assert!(quiet(Busy::Idle, Some(typed), typed + wait, wait));
+    }
+
+    #[test]
+    fn a_program_that_reports_its_prompt_is_typed_into_only_from_then_on() {
+        let wait = Timing::default().quiet;
+        let opened = Instant::now();
+        let later = opened + wait;
+
+        assert!(at_prompt(true, true, Some(opened), opened, wait));
+        assert!(
+            !at_prompt(false, true, Some(opened), later, wait),
+            "a dialog at its start"
+        );
+        assert!(
+            !at_prompt(false, false, Some(opened), opened + wait / 2, wait),
+            "still starting"
+        );
+        assert!(
+            at_prompt(false, false, Some(opened), later, wait),
+            "it reports nothing"
+        );
     }
 
     #[test]

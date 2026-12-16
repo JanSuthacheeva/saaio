@@ -253,6 +253,7 @@ impl Server {
         pane.opened_at = Some(Instant::now());
         pane.line_at = None;
         pane.status = None;
+        pane.rested = false;
         pane.began = false;
         pane.waits_at_start = false;
         Ok(())

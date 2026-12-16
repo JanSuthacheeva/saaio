@@ -38,7 +38,9 @@ impl Server {
                 continue;
             };
             let pane = self.pane(&key);
-            if !ready(busy, pane.opened_at, pane.typed_at, now, self.timing.quiet) {
+            if !self.past_start(&key, now)
+                || !ready(busy, pane.opened_at, pane.typed_at, now, self.timing.quiet)
+            {
                 continue;
             }
             let events = match self.store.events(id) {
@@ -130,8 +132,7 @@ fn ready(
     now: Instant,
     quiet: Duration,
 ) -> bool {
-    let settled = opened_at.is_some_and(|at| now.duration_since(at) >= quiet);
-    settled && news::quiet(busy, typed_at, now, quiet)
+    news::open_for(opened_at, now, quiet) && news::quiet(busy, typed_at, now, quiet)
 }
 
 /// True when the server's own typed line began no turn within `wait`.

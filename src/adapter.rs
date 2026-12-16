@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
+use crate::program_status::Need;
 use crate::workflow::Workflow;
 
 /// The longest text an adapter puts into an event: a question, a reason, a description.
@@ -343,6 +344,31 @@ impl Adapter {
             (Adapter::Agy, reply) => Output::Json(agy::reply(reply)),
             (Adapter::ClaudeCode | Adapter::Codex, Reply::News(news)) => Output::Wake(news.clone()),
             (Adapter::ClaudeCode | Adapter::Codex, _) => Output::Silent,
+        }
+    }
+
+    /// True when a report that needs `need` at a session's start holds it there; false for agy's
+    /// sign-in, which it reports for a moment at every start while it reads its key. One that lasts
+    /// ends as a stalled start.
+    pub fn holds_start(self, need: Option<Need>) -> bool {
+        !(self == Adapter::Agy && need == Some(Need::Auth))
+    }
+
+    /// True when the harness reports it is at its prompt at every start (OSC 7501) and loses what
+    /// is typed before: agy.
+    pub fn reports_prompt(self) -> bool {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => false,
+            Adapter::Agy => true,
+        }
+    }
+
+    /// The harness's name when it trusts a folder only as saaio tells it at a launch (`wiring`).
+    pub fn trusts_worktrees(self) -> Option<&'static str> {
+        match self {
+            Adapter::ClaudeCode => None,
+            Adapter::Codex => Some("Codex"),
+            Adapter::Agy => Some("agy"),
         }
     }
 
