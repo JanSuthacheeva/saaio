@@ -1,4 +1,4 @@
-//! `saaio trust`: lets saaio run a repository's .saaio scripts and Codex trust its worktrees
+//! `saaio trust`: lets saaio run a repository's .saaio scripts, and Codex and agy trust its worktrees
 
 use std::path::{Path, PathBuf};
 

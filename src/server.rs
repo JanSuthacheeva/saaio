@@ -95,7 +95,7 @@ pub struct ServerPaths {
     pub theme: Option<PathBuf>,
     /// The folder a new master opens in.
     pub cwd: PathBuf,
-    /// The repositories whose hooks run and whose worktrees Codex trusts; None trusts none.
+    /// The repositories whose hooks run and whose worktrees Codex and agy trust; None trusts none.
     pub trust: Option<Trust>,
     /// The harnesses' homes: where they keep the conversations a resume needs, and agy its plugin.
     pub homes: Homes,

@@ -34,7 +34,7 @@ const CLAUDE: &str = "claude";
 const VERSION_WAIT: Duration = Duration::from_secs(1);
 
 impl Server {
-    /// Whether the person trusts the repository of a flow's workspace, so Codex may trust it too.
+    /// Whether the person trusts the repository of a flow's workspace, so Codex or agy may trust it too.
     fn trusts(&self, space: &Workspace) -> bool {
         self.trust
             .as_ref()

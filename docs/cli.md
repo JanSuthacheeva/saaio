@@ -777,6 +777,8 @@ saaio sets these in every worker's session, and in the setup, teardown, pause an
 
 - A plain session gets only `SAAIO_FLOW_ID`.
 - Every session, the master's too, gets its own `SAAIO_PROOF`. Hooks get none.
+- An agy session also gets `SAAIO_EXE`, the saaio that its
+  [plugin](agents.md#the-plugin) runs, and an empty `ANTIGRAVITY_AGENT`.
 - Every session also gets `SAAIO_HOME` (the store of the UI that opened it), `TERM=xterm-256color`
   and `COLORTERM=truecolor`.
 
