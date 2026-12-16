@@ -301,7 +301,7 @@ before `hook.rs` uses them, and unused code fails the lint.
       the `.fuzz` target `hook_agy`
 - [x] Update CLAUDE.md (the plan list, adapter/, fuzzing.rs, strategies.rs, hook) and the comment
       lines that name "both harnesses"
-- [ ] End-to-end check with real agy: a scratch folder with `.agents/hooks.json` running the built
+- [x] End-to-end check with real agy: a scratch folder with `.agents/hooks.json` running the built
       `saaio hook agy`, a scratch `SAAIO_HOME` with a flow started for that folder, one short
       prompt with a tool call and a queued master message; `saaio status --json` shows the
       session, working, the answer and idle, and agy continues with the news; keep quota use small
