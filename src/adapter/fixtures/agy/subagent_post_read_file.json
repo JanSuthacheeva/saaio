@@ -1,0 +1,23 @@
+{
+ "artifactDirectoryPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000003",
+ "conversationId": "0a910000-0000-4000-8000-000000000003",
+ "cwd": "/work/shop",
+ "error": "",
+ "hookEventName": "PostToolUse",
+ "lastUserInput": "",
+ "modelName": "gemini-4-hydrogen-low",
+ "result": "Showing lines 1-2 of 2\n1: eins\n2: zwei",
+ "rootConversationId": "0a910000-0000-4000-8000-000000000002",
+ "stepIdx": 2,
+ "toolCall": {
+  "args": {
+   "Path": "/work/shop/a.txt"
+  },
+  "id": "call_12544483779994469863",
+  "name": "read_file"
+ },
+ "transcriptPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000003/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/work/shop"
+ ]
+}

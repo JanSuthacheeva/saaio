@@ -1,0 +1,18 @@
+{
+ "artifactDirectoryPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000002",
+ "continuationActive": false,
+ "conversationId": "0a910000-0000-4000-8000-000000000002",
+ "cwd": "/work/shop",
+ "error": "",
+ "executionNum": 0,
+ "fullyIdle": true,
+ "hookEventName": "Stop",
+ "lastUserInput": "Do exactly these steps with the named tools, nothing else: 1) write_to_file: create a.txt containing two lines 'one' and 'two'. 2) replace_file_content: change 'one' to 'uno' in a.txt. 3) multi_replace_file_content: change 'uno' to 'eins' and 'two' to 'zwei' in a.txt. 4) invoke_subagent: have a subagent read a.txt with its file tool and report its contents. Then answer with the single word FINISHED.",
+ "modelName": "gemini-4-hydrogen-low",
+ "rootConversationId": "0a910000-0000-4000-8000-000000000002",
+ "terminationReason": "NO_TOOL_CALL",
+ "transcriptPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000002/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/work/shop"
+ ]
+}

@@ -265,7 +265,7 @@ Stop, a turn's start typed, a busy Stop not delegated.
 
 ## Tasks
 
-- [ ] Add the fixtures under `src/adapter/fixtures/agy/` (payloads for every table row, a
+- [x] Add the fixtures under `src/adapter/fixtures/agy/` (payloads for every table row, a
       subagent's payloads, the transcripts for answer, typed prompt, subagent out, subagent back
       and background command) with paths and ids replaced, and `README.md` mapping them and naming
       the hand-edited ones
