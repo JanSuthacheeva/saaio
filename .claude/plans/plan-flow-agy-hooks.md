@@ -297,7 +297,7 @@ before `hook.rs` uses them, and unused code fails the lint.
       `document`, with tests in `tests/cli/hooks.rs`: a turn of a flow through `saaio hook agy`,
       a Stop with a queued message, SessionStart for a worker with a base, for the master and for
       a plain session, garbage on stdin and a wrong proof printing `{}`
-- [ ] Add `fuzzing::agy_hook`, the agy payload strategies, `mod properties` in `agy/tests.rs` and
+- [x] Add `fuzzing::agy_hook`, the agy payload strategies, `mod properties` in `agy/tests.rs` and
       the `.fuzz` target `hook_agy`
 - [ ] Update CLAUDE.md (the plan list, adapter/, fuzzing.rs, strategies.rs, hook) and the comment
       lines that name "both harnesses"

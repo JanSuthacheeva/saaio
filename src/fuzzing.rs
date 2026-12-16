@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::adapter::{Adapter, LineReader};
+use crate::adapter::{Adapter, LineReader, Output, Reply};
 use crate::event::{EVENT_VERSION, Event};
 use crate::fold;
 use crate::id::FlowId;
@@ -81,6 +81,43 @@ pub fn codex_hook(text: &str) {
     });
 }
 
+/// Any text as an agy hook payload, with a transcript that answers every read with nothing and
+/// with that text as its line: what Adapter::Agy makes of it survives the log, and its reply is
+/// JSON.
+///
+/// # Panics
+///
+/// When the adapter panics, an event it makes does not survive its line, or a reply is not one
+/// line holding a JSON object.
+pub fn agy_hook(text: &str) {
+    hook(Adapter::Agy, text, &|_, _| None);
+    agy_hook_reading(text, text);
+}
+
+/// Any text as an agy hook payload whose transcript answers every read with `line`, and both as
+/// what a reply carries.
+///
+/// # Panics
+///
+/// As `agy_hook`.
+pub fn agy_hook_reading(text: &str, line: &str) {
+    hook(Adapter::Agy, text, &|_, _| Some(line.to_string()));
+    for said in [text, line] {
+        for reply in [
+            Reply::Nothing,
+            Reply::News(said.to_string()),
+            Reply::Instructions(said.to_string()),
+        ] {
+            let Output::Json(printed) = Adapter::Agy.output(&reply) else {
+                panic!("agy reads JSON, not {:?}", Adapter::Agy.output(&reply));
+            };
+            assert!(!printed.contains('\n'), "one line: {printed:?}");
+            let parsed: Value = serde_json::from_str(&printed).expect("a reply agy can parse");
+            assert!(parsed.is_object(), "{printed}");
+        }
+    }
+}
+
 /// Every event a payload means, through the adapter's whole surface; text that is not JSON ends
 /// where saaio hook stops.
 fn hook(adapter: Adapter, text: &str, last_line: &LineReader) {
@@ -91,6 +128,7 @@ fn hook(adapter: Adapter, text: &str, last_line: &LineReader) {
     adapter.before_tool(&payload);
     adapter.command(&payload);
     adapter.asks(&payload);
+    adapter.takes_instructions(&payload);
     for kind in adapter.translate(&payload, &Workflow::builtin(), last_line) {
         log_line(&Event::new(0, kind).to_line());
     }

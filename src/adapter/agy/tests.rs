@@ -698,3 +698,27 @@ fn every_reply_is_one_line_of_json_with_agys_keys() {
         ] })
     );
 }
+
+mod properties {
+    use proptest::prelude::*;
+
+    use crate::fuzzing;
+    use crate::strategies;
+
+    proptest! {
+        #[test]
+        fn any_payload_translates_into_events_the_log_keeps_and_a_reply_agy_reads(
+            text in prop_oneof![strategies::hook_payload("agy"), strategies::text()],
+        ) {
+            fuzzing::agy_hook(&text);
+        }
+
+        #[test]
+        fn any_transcript_line_leaves_a_payload_readable(
+            text in strategies::hook_payload("agy"),
+            line in prop_oneof![strategies::transcript_line("agy"), strategies::text()],
+        ) {
+            fuzzing::agy_hook_reading(&text, &line);
+        }
+    }
+}

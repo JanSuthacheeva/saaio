@@ -78,6 +78,7 @@ saaio's `version` or dependencies in `Cargo.toml` updates it too, with
 | `log` | bytes as a whole log, folded | `fuzzing::log` |
 | `hook_claude_code` | text as a Claude Code hook payload | `fuzzing::claude_code_hook` |
 | `hook_codex` | text as a Codex hook payload | `fuzzing::codex_hook` |
+| `hook_agy` | text as an agy hook payload, and as a line of its transcript | `fuzzing::agy_hook` |
 | `program_status` | bytes as a pane's output, scanned for OSC 7501 in one read and in two | `fuzzing::program_status` |
 
 Fuzzing needs nightly Rust and cargo-fuzz:
