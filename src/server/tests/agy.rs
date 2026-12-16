@@ -95,6 +95,78 @@ fn holds_news_until_agy_reports_its_prompt() {
     stop(&paths, handle);
 }
 
+/// An agy that stands at its sign-in, which its pane names, until `go` exists.
+fn signing_in() -> String {
+    format!("{SIGN_IN}\necho signing in\n{UNTIL_GO}\n{IDLE}")
+}
+
+/// A UI attached with the flow's pane in view.
+fn watch(paths: &ServerPaths, id: FlowId) -> UnixStream {
+    let size = Size { cols: 30, rows: 4 };
+    let mut ui = connect(&paths.socket, Role::Attach { size });
+    wait_for(&mut ui, &mut Vec::new(), id, Some(&PaneStatus::Running));
+    proto::write_msg(&mut ui, &ClientMsg::Focus(PaneKey::Flow(id))).unwrap();
+    ui
+}
+
+/// Waits until the pane in view shows its sign-in, so the server has read the report before it.
+fn wait_for_sign_in(ui: &mut UnixStream) {
+    recv_until(ui, "it never signed in", |message| {
+        matches!(message, ServerMsg::Frame(frame)
+            if (0..4).any(|row| text(&frame, row).contains("signing in")))
+    });
+}
+
+#[test]
+fn holds_queued_lines_until_agy_reports_its_prompt() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "csv", "agy");
+    let answer = EventKind::Answer {
+        text: "Plan done.".into(),
+    };
+    store.append(id, &LogEvent::new(2, answer)).unwrap();
+    let agy = agents(fake_agy(dir.path(), &signing_in()));
+    let (paths, handle) = start_with_agents(dir.path(), agy);
+    wait_for_sign_in(&mut watch(&paths, id));
+
+    queue(&store, id, "go on");
+    thread::sleep(quick().quiet + WATCH_EVERY * 3);
+    assert_eq!(store.typed(id), 0, "typed before its prompt");
+    fs::write(dir.path().join("csv/go"), "").unwrap();
+
+    wait_until_typed(dir.path(), "csv", "go on");
+    stop(&paths, handle);
+}
+
+#[test]
+fn a_reopened_agy_takes_news_only_at_its_new_prompt() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = started_flow(&store, dir.path(), "csv", "agy");
+    had_a_turn(&store, id);
+    let body = format!(
+        "if [ ! -e again ]; then touch again; {IDLE}; read -r line; exit 0; fi\n{}",
+        signing_in()
+    );
+    let agy = agents(fake_agy(dir.path(), &body));
+    let (paths, handle) = start_with_agents(dir.path(), agy);
+    let mut ui = watch(&paths, id);
+    proto::write_msg(&mut ui, &ClientMsg::Input(b"\r".to_vec())).unwrap();
+    let exited = PaneStatus::Exited { code: Some(0) };
+    wait_for(&mut ui, &mut Vec::new(), id, Some(&exited));
+
+    proto::write_msg(&mut ui, &ClientMsg::Reopen(PaneKey::Flow(id))).unwrap();
+    wait_for_sign_in(&mut ui);
+    tell(&store, id, "Tabs.");
+    thread::sleep(quick().quiet + WATCH_EVERY * 3);
+    assert_eq!(store.delivered(id), 0, "typed before its new prompt");
+    fs::write(dir.path().join("csv/go"), "").unwrap();
+
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    stop(&paths, handle);
+}
+
 #[test]
 fn types_news_into_an_agy_that_reports_nothing_once_it_was_open_for_a_while() {
     let dir = TempDir::new().unwrap();
