@@ -531,8 +531,11 @@ fn lists_the_agents_a_flow_can_run_the_default_first() {
 
     let config = Config::read(Some(&file)).unwrap();
 
-    assert_eq!(config.worker_agents(), ["codex", "claude"]);
-    assert_eq!(Config::builtin().worker_agents(), ["claude", "codex"]);
+    assert_eq!(config.worker_agents(), ["codex", "agy", "claude"]);
+    assert_eq!(
+        Config::builtin().worker_agents(),
+        ["claude", "agy", "codex"]
+    );
 }
 
 #[test]

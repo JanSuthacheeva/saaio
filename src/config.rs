@@ -350,6 +350,7 @@ pub const EXAMPLE: DefaultFile = DefaultFile {
         include_str!("../examples/earlier/config-v2.toml"),
         include_str!("../examples/earlier/config-v3.toml"),
         include_str!("../examples/earlier/config-v4.toml"),
+        include_str!("../examples/earlier/config-v5.toml"),
     ],
 };
 
@@ -359,7 +360,8 @@ pub const MASTER_AGENT: &str = "master";
 
 /// claude: ["claude", "-n", "{name}", "--session-id", "{id}", "{prompt}"], resumed with
 /// ["claude", "-n", "{name}", "--resume", "{id}"]; codex: ["codex", "{prompt}"], resumed by the
-/// session Codex picked ({session}); both asked the flow's kind's prompt; master: claude without
+/// session Codex picked ({session}); agy: ["agy", "-i={prompt}"], resumed likewise with
+/// ["agy", "--conversation", "{session}"]; all asked the flow's kind's prompt; master: claude without
 /// a prompt, to which saaio server adds the orchestrator instructions (master.md).
 pub fn builtin_agents() -> BTreeMap<String, Agent> {
     let claude = Agent {
@@ -374,6 +376,13 @@ pub fn builtin_agents() -> BTreeMap<String, Agent> {
         adapter: Some(Adapter::Codex),
         resume: Some(strings(&["codex", "resume", "{session}"])),
     };
+    let agy = Agent {
+        // One argument, so an empty prompt leaves no -i without a value.
+        command: strings(&["agy", "-i={prompt}"]),
+        prompt: None,
+        adapter: Some(Adapter::Agy),
+        resume: Some(strings(&["agy", "--conversation", "{session}"])),
+    };
     let master = Agent {
         command: strings(&["claude", "-n", "{name}", "--session-id", "{id}"]),
         prompt: Some(String::new()),
@@ -381,6 +390,7 @@ pub fn builtin_agents() -> BTreeMap<String, Agent> {
         resume: Some(strings(&["claude", "-n", "{name}", "--resume", "{id}"])),
     };
     BTreeMap::from([
+        ("agy".to_string(), agy),
         ("claude".to_string(), claude),
         ("codex".to_string(), codex),
         (MASTER_AGENT.to_string(), master),

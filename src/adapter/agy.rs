@@ -46,6 +46,21 @@ pub fn plugin(gemini_home: &Path) -> Vec<(PathBuf, DefaultFile)> {
     ]
 }
 
+/// The environment the plugin's hooks need: this binary, and no $ANTIGRAVITY_AGENT left from an agy
+/// whose shell tool started saaio.
+pub fn pane_env(flow_exe: &Path) -> Vec<(String, String)> {
+    vec![
+        ("SAAIO_EXE".to_string(), flow_exe.display().to_string()),
+        ("ANTIGRAVITY_AGENT".to_string(), String::new()),
+    ]
+}
+
+/// The arguments that make agy trust one folder for this session, without changing its settings.
+pub fn trusted_folder(folder: &Path) -> Vec<String> {
+    let settings = json!({ "trustedWorkspaces": [folder.display().to_string()] });
+    vec!["--settings".to_string(), settings.to_string()]
+}
+
 /// The flow events one agy hook payload means: first the session it runs in, then what it did.
 /// A subagent runs every hook itself; its payloads say nothing about the worker. `last_line`
 /// reads the transcript the payload names, which says what the payload lacks.

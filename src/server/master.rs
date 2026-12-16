@@ -151,6 +151,12 @@ impl MasterRecord {
                 .into_iter()
                 .chain(pane::shared_env(env))
                 .chain(agent.adapter.map(Adapter::waiter_env).unwrap_or_default())
+                .chain(
+                    agent
+                        .adapter
+                        .map(|adapter| adapter.pane_env(&env.flow_exe))
+                        .unwrap_or_default(),
+                )
                 .collect(),
             adapter: agent.adapter,
             resumes: start == Start::Resume,
@@ -381,6 +387,36 @@ mod tests {
 
     const OWN: &str = "5e55a000-0000-4000-8000-000000000000";
     const SESSION: &str = "01a14000-0000-7000-8000-000000000001";
+
+    #[test]
+    fn an_agy_master_opens_with_a_prompt_and_resumes_by_its_own_session() {
+        let agents = builtin_agents();
+        let agy = &agents["agy"];
+        let env = LaunchEnv {
+            flow_exe: PathBuf::from("/bin/saaio"),
+            ..LaunchEnv::default()
+        };
+        let md = instructions();
+        let ran = Harness {
+            session: Some(SessionId::parse(SESSION).unwrap()),
+            ..KEPT
+        };
+
+        let fresh = record().spec(Start::Fresh, agy, &env, &md, KEPT).unwrap();
+        let resumed = record().spec(Start::Resume, agy, &env, &md, ran).unwrap();
+
+        assert_eq!(
+            fresh.argv,
+            ["agy", "-i=", "-i", crate::adapter::MASTER_OPENING]
+        );
+        assert_eq!(resumed.argv, ["agy", "--conversation", SESSION]);
+        for spec in [fresh, resumed] {
+            assert!(
+                spec.env
+                    .contains(&("SAAIO_EXE".to_string(), "/bin/saaio".to_string()))
+            );
+        }
+    }
 
     #[test]
     fn a_codex_master_resumes_by_its_own_session_or_starts_again() {
