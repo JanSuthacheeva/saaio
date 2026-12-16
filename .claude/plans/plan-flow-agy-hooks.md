@@ -299,7 +299,7 @@ before `hook.rs` uses them, and unused code fails the lint.
       a plain session, garbage on stdin and a wrong proof printing `{}`
 - [x] Add `fuzzing::agy_hook`, the agy payload strategies, `mod properties` in `agy/tests.rs` and
       the `.fuzz` target `hook_agy`
-- [ ] Update CLAUDE.md (the plan list, adapter/, fuzzing.rs, strategies.rs, hook) and the comment
+- [x] Update CLAUDE.md (the plan list, adapter/, fuzzing.rs, strategies.rs, hook) and the comment
       lines that name "both harnesses"
 - [ ] End-to-end check with real agy: a scratch folder with `.agents/hooks.json` running the built
       `saaio hook agy`, a scratch `SAAIO_HOME` with a flow started for that folder, one short

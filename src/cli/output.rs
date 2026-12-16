@@ -27,7 +27,8 @@ pub enum Document {
     Text(String),
     /// News that wakes a Claude Code session: printed on stderr, exit 2 (`saaio wait`).
     Wake(String),
-    /// Nothing at all: what `saaio hook` answers, since a hook's stdout can reach the model.
+    /// Nothing at all: what `saaio hook` answers Claude Code and Codex, since a hook's stdout can
+    /// reach the model (agy reads its hook's `Json`).
     Silent,
 }
 
