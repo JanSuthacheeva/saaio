@@ -1,24 +1,77 @@
 //! Antigravity CLI's (agy's) hook events -> flow events, and the replies it reads (pure)
 
+use std::path::Path;
+
 use serde_json::Value;
 
-use crate::adapter::LineReader;
-use crate::event::EventKind;
+use crate::adapter::calls::created_merge_request;
+use crate::adapter::{LineReader, cut, typed_skill};
+use crate::event::{Choice, EventKind, Question};
 use crate::id::SessionId;
-use crate::workflow::Workflow;
+use crate::workflow::{Phase, Workflow};
 
 /// The shell tool.
 const SHELL: &str = "run_command";
 /// The tool that asks the user.
 const ASK: &str = "ask_question";
+/// The tool that starts a subagent.
+const SUBAGENT: &str = "invoke_subagent";
+/// The tool that reads a file; agy has no Skill tool, a SKILL.md read is the phase signal.
+const READ: &str = "read_file";
+/// The tools that change a file, as hooks see them.
+const WRITES: [&str; 2] = ["write_file", "edit_file"];
 
 /// The flow events one agy hook payload means: first the session it runs in, then what it did.
-/// A subagent runs every hook itself; its payloads say nothing about the worker.
-pub fn translate(payload: &Value, _workflow: &Workflow, _last_line: &LineReader) -> Vec<EventKind> {
+/// A subagent runs every hook itself; its payloads say nothing about the worker. `last_line`
+/// reads the transcript the payload names, which says what the payload lacks.
+pub fn translate(payload: &Value, workflow: &Workflow, last_line: &LineReader) -> Vec<EventKind> {
     if of_subagent(payload) {
         return Vec::new();
     }
-    session(payload).into_iter().collect()
+    let mut kinds: Vec<EventKind> = session(payload).into_iter().collect();
+    let tool = payload["toolCall"]["name"].as_str().unwrap_or("");
+    let args = &payload["toolCall"]["args"];
+    match event(payload) {
+        "PreInvocation" if begins_turn(payload) => {
+            kinds.push(EventKind::Working);
+            if prompted(payload, last_line) {
+                kinds.push(EventKind::Prompted);
+                let skill = payload["lastUserInput"].as_str().and_then(typed_skill);
+                if let Some(phase) = skill.and_then(|skill| workflow.phase_of(skill)) {
+                    kinds.push(EventKind::Phase { phase });
+                }
+            }
+        }
+        "PreToolUse" => match tool {
+            READ => kinds
+                .extend(read_skill_phase(args, workflow).map(|phase| EventKind::Phase { phase })),
+            ASK => kinds.extend(question(args)),
+            SUBAGENT => kinds.push(EventKind::Delegated {
+                description: cut(&subagent(args)),
+            }),
+            _ => {}
+        },
+        "PostToolUse" if tool == SUBAGENT => {}
+        "PostToolUse" => {
+            kinds.push(EventKind::Working);
+            if tool == SHELL {
+                let command = args["CommandLine"].as_str().unwrap_or("");
+                let output = payload["result"].as_str().unwrap_or("");
+                kinds.extend(
+                    created_merge_request(command, output)
+                        .map(|url| EventKind::MergeRequest { url }),
+                );
+            } else if WRITES.contains(&tool)
+                && let Some(path) = args["Path"].as_str()
+            {
+                kinds.push(EventKind::Edited {
+                    path: path.to_string(),
+                });
+            }
+        }
+        _ => {}
+    }
+    kinds
 }
 
 /// The payload is the hook before a tool call, a subagent's included: its tools wait like the
@@ -38,6 +91,103 @@ pub fn command(payload: &Value) -> Option<&str> {
 /// The payload is an ask_question call before it runs.
 pub fn asks(payload: &Value) -> bool {
     before_tool(payload) && payload["toolCall"]["name"] == ASK
+}
+
+/// True for the PreInvocation that begins a turn: the model's first step, `invocationNum` 0. Its
+/// later steps count on, also through a Stop hook's `continue`.
+fn begins_turn(payload: &Value) -> bool {
+    event(payload) == "PreInvocation" && payload["invocationNum"].as_u64() == Some(0)
+}
+
+/// True when the turn that begins answers a prompt someone typed, not a wake-up by a subagent's
+/// message or a background command's end, which begins a turn with the old `lastUserInput`: the
+/// transcript's last prompt or response is then the prompt. A transcript that cannot be read
+/// counts as typed.
+fn prompted(payload: &Value, last_line: &LineReader) -> bool {
+    last_step(payload, last_line, &prompt_or_response).is_none_or(|step| step["type"] == PROMPT)
+}
+
+/// A transcript step's type for what the user typed.
+const PROMPT: &str = "USER_INPUT";
+/// A transcript step's type for what the model said or called.
+const RESPONSE: &str = "PLANNER_RESPONSE";
+
+/// The step `line` of a transcript is, when its type is one of `types`.
+fn step_of(line: &str, types: &[&str]) -> Option<Value> {
+    if !types.iter().any(|kind| line.contains(kind)) {
+        return None;
+    }
+    let step: Value = serde_json::from_str(line).ok()?;
+    let kind = step["type"].as_str()?;
+    types.contains(&kind).then_some(step)
+}
+
+/// True for a transcript line that is a prompt or a response.
+fn prompt_or_response(line: &str) -> bool {
+    step_of(line, &[PROMPT, RESPONSE]).is_some()
+}
+
+/// The last step of the payload's transcript that `matches`; None when there is none, the
+/// payload names no transcript or it cannot be read.
+fn last_step(
+    payload: &Value,
+    last_line: &LineReader,
+    matches: &'static dyn Fn(&str) -> bool,
+) -> Option<Value> {
+    let file = payload["transcriptPath"].as_str()?;
+    let line = last_line(Path::new(file), matches)?;
+    serde_json::from_str(&line).ok()
+}
+
+/// The phase a read_file call starts: its Path is a phase skill's SKILL.md.
+fn read_skill_phase(args: &Value, workflow: &Workflow) -> Option<Phase> {
+    let path = Path::new(args["Path"].as_str()?);
+    if path.file_name()? != "SKILL.md" {
+        return None;
+    }
+    let skill = path.parent()?.file_name()?.to_str()?;
+    workflow.phase_of(skill)
+}
+
+/// The dialog an ask_question call shows: waiting on its first question, with all of them and
+/// their options; none when it names no question.
+fn question(args: &Value) -> Option<EventKind> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let first = args["questions"][0]["question"].as_str()?;
+    let questions = args["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|asked| asked["question"].is_string())
+        .map(|asked| Question {
+            header: String::new(),
+            question: text(&asked["question"]),
+            options: asked["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|option| Choice {
+                    label: text(option),
+                    description: String::new(),
+                })
+                .collect(),
+            multi_select: asked["is_multi_select"] == Value::Bool(true),
+        })
+        .collect();
+    Some(EventKind::Waiting {
+        question: cut(first),
+        questions,
+        permission: false,
+    })
+}
+
+/// What a subagent works as: its role, else its type.
+fn subagent(args: &Value) -> String {
+    ["Role", "TypeName"]
+        .iter()
+        .find_map(|key| args[*key].as_str().filter(|value| !value.is_empty()))
+        .unwrap_or("a subagent")
+        .to_string()
 }
 
 /// The hook event a payload names.
