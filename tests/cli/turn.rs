@@ -106,7 +106,30 @@ impl Project {
     }
 
     fn send(&self, id: &str, payload: &serde_json::Value, config: Option<&Path>) -> Child {
-        let mut command = hook_command(self.home.path(), &["claude-code"], Some(id));
+        self.send_as("claude-code", id, payload, config)
+    }
+
+    /// `saaio hook agy` for `id` before a run_command call that runs the heavy command, started
+    /// but not awaited.
+    fn agy_hook(&self, id: &str) -> Child {
+        let payload = serde_json::json!({
+            "hookEventName": "PreToolUse",
+            "toolCall": {
+                "name": "run_command",
+                "args": { "CommandLine": format!("./vendor/bin/sail {} --test", self.heavy) },
+            },
+        });
+        self.send_as("agy", id, &payload, None)
+    }
+
+    fn send_as(
+        &self,
+        adapter: &str,
+        id: &str,
+        payload: &serde_json::Value,
+        config: Option<&Path>,
+    ) -> Child {
+        let mut command = hook_command(self.home.path(), &[adapter], Some(id));
         if let Some(config) = config {
             command.env("SAAIO_CONFIG", config);
         }
@@ -190,6 +213,25 @@ fn a_heavy_call_waits_while_another_flow_runs_one_and_goes_on_after_it() {
     let log = project.server_log();
     let ended = format!("turn watch flow {}: the run ended", project.a);
     assert!(log.contains(&ended), "{log}");
+}
+
+#[test]
+fn an_agy_heavy_call_waits_too_and_answers_its_empty_object_after_it() {
+    let project = Project::new();
+    ends_silently(project.hook(&project.a, None));
+    let heavy = project.run_heavy();
+
+    let mut waiting = project.agy_hook(&project.b);
+    project.wait_for(&project.b, r#""holder":"shop-a""#);
+    assert!(
+        still_runs(&mut waiting, Duration::from_millis(500)),
+        "b waits while a's run lasts"
+    );
+
+    drop(heavy);
+    let (code, out, err) = ended(&mut waiting, Duration::from_secs(30)).expect("the hook ends");
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "{}\n", ""));
+    assert!(project.log(&project.b).contains(r#""kind":"turn-taken""#));
 }
 
 #[test]
