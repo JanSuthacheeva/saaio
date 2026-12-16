@@ -1,5 +1,6 @@
 //! Tests of `server` over a real socket: panes, the master, UIs, typing, news, pauses, stop
 
+mod agy;
 mod program_status;
 
 use std::collections::BTreeMap;
@@ -116,7 +117,10 @@ fn start_timed(
         theme: Some(dir.join("config/theme.toml")),
         cwd: std::env::current_dir().unwrap(),
         trust: Some(trust_in(dir)),
-        claude_home: dir.join("claude"),
+        homes: Homes {
+            claude: dir.join("claude"),
+            gemini: dir.join("gemini"),
+        },
     };
     let thread_paths = paths.clone();
     let store = Store::at(dir.to_path_buf());

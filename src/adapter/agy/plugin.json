@@ -1,0 +1,5 @@
+{
+  "name": "saaio",
+  "version": "1.0.0",
+  "description": "Tells saaio what an agy session it started is doing. Does nothing in any other session."
+}

@@ -44,7 +44,7 @@ impl Server {
     /// Whether the harness kept `session`'s conversation, so it can resume; an agent without an
     /// adapter resumes as it always did.
     fn conversation(&self, adapter: Option<Adapter>, session: SessionId) -> bool {
-        adapter.is_none_or(|adapter| adapter.conversation(&self.claude_home, session))
+        adapter.is_none_or(|adapter| adapter.conversation(&self.homes, session))
     }
 
     /// The version of a Claude Code agent's program, so a resume passes only flags it knows: the
@@ -223,10 +223,15 @@ impl Server {
 
     /// Opens a pane, forgetting the busy mark (and the master's turn) an earlier process of it may
     /// have left: one killed mid-turn never reached its Stop, and a new process runs no turn yet;
-    /// keeps when it opened and, for a flow, its agent's pid.
+    /// keeps when it opened and, for a flow, its agent's pid. Err before it starts when a file its
+    /// harness needs cannot be written: without it the session would run unseen.
     fn open_pane(&mut self, mut spec: PaneSpec) -> anyhow::Result<()> {
         let waiter = waiter_of(&spec.key);
         self.hand_key(&mut spec)?;
+        if let Err(error) = self.write_files(spec.adapter) {
+            self.host.fail(spec.key, format!("{error:#}"));
+            return Err(error);
+        }
         if let Err(error) = self.store.set_busy(&waiter, Busy::Idle) {
             server_log::write((self.clock)(), &format!("{error:#}"));
         }
@@ -250,6 +255,17 @@ impl Server {
         pane.status = None;
         pane.began = false;
         pane.waits_at_start = false;
+        Ok(())
+    }
+
+    /// Writes the files an adapter's harness needs; one the person edited stays as it is.
+    fn write_files(&self, adapter: Option<Adapter>) -> anyhow::Result<()> {
+        for (path, file) in adapter
+            .map(|adapter| adapter.files(&self.homes))
+            .unwrap_or_default()
+        {
+            file.ensure(&path)?;
+        }
         Ok(())
     }
 

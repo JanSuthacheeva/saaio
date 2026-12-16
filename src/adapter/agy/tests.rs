@@ -722,3 +722,90 @@ mod properties {
         }
     }
 }
+
+fn plugin_text(name: &str) -> &'static str {
+    let files = plugin(Path::new("/home/jan/.gemini"));
+    let path = Path::new("/home/jan/.gemini/config/plugins/saaio").join(name);
+    let (_, file) = files.iter().find(|(file, _)| *file == path).unwrap();
+    file.text
+}
+
+/// Every hook of the plugin: its event and its handler.
+fn plugin_hooks() -> Vec<(String, Value)> {
+    let hooks: Value = serde_json::from_str(plugin_text("hooks.json")).unwrap();
+    let events = hooks["saaio"].as_object().unwrap();
+    events
+        .iter()
+        .map(|(event, entries)| {
+            let [entry] = entries.as_array().unwrap().as_slice() else {
+                panic!("one entry for {event}");
+            };
+            let tool = event.ends_with("ToolUse");
+            assert_eq!(tool, entry["matcher"] == "*", "{event}");
+            let handler = if tool { &entry["hooks"][0] } else { entry };
+            (event.clone(), handler.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn the_plugin_hooks_every_event_and_gives_a_tool_call_time_to_wait() {
+    let manifest: Value = serde_json::from_str(plugin_text("plugin.json")).unwrap();
+    assert_eq!(manifest["name"], "saaio");
+
+    let mut timeouts: Vec<(String, u64)> = plugin_hooks()
+        .into_iter()
+        .map(|(event, hook)| (event, hook["timeout"].as_u64().unwrap()))
+        .collect();
+    timeouts.sort();
+
+    assert_eq!(
+        timeouts,
+        [
+            ("PostInvocation", 10),
+            ("PostToolUse", 10),
+            ("PreInvocation", 10),
+            ("PreToolUse", 1980),
+            ("SessionStart", 10),
+            ("Stop", 10),
+        ]
+        .map(|(event, timeout)| (event.to_string(), timeout))
+    );
+}
+
+#[test]
+fn the_plugin_runs_saaio_only_in_a_session_saaio_started() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let exe = dir.path().join("my saaio");
+    crate::fixtures::executable(&exe, "#!/bin/sh\necho \"ran $*: $(cat)\"\n");
+    let exe = exe.display().to_string();
+    let run = |command: &str, vars: &[(&str, &str)]| {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", command])
+            .env_remove("SAAIO_PROOF")
+            .env_remove("SAAIO_EXE")
+            .env_remove("ANTIGRAVITY_AGENT")
+            .envs(vars.iter().copied())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A hook that says `{}` at once may be gone before it is written to.
+        let _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"payload");
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let ours = [("SAAIO_PROOF", "k"), ("SAAIO_EXE", exe.as_str())];
+
+    for (event, hook) in plugin_hooks() {
+        let command = hook["command"].as_str().unwrap();
+        assert_eq!(run(command, &ours), "ran hook agy: payload\n", "{event}");
+        let marked = [ours[0], ours[1], ("ANTIGRAVITY_AGENT", "")];
+        assert_eq!(run(command, &marked), "ran hook agy: payload\n");
+        let nested = [ours[0], ours[1], ("ANTIGRAVITY_AGENT", "1")];
+        for silent in [&[][..], &ours[..1], &ours[1..], &nested] {
+            assert_eq!(run(command, silent), "{}\n", "{event} with {silent:?}");
+        }
+    }
+}

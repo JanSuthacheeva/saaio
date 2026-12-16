@@ -2,6 +2,7 @@
 
 use anyhow::Context as _;
 
+use crate::adapter::Homes;
 use crate::cli::context::{Context, Opened};
 use crate::cli::output::{Document, Failure};
 use crate::launch::pane::LaunchEnv;
@@ -37,7 +38,10 @@ pub fn run(ctx: &Context) -> Result<Document, Failure> {
         theme,
         cwd: std::env::current_dir().context("could not read the current directory")?,
         trust: ctx.env.registry().as_ref().map(Trust::at),
-        claude_home: ctx.env.claude_home(),
+        homes: Homes {
+            claude: ctx.env.claude_home(),
+            gemini: ctx.env.gemini_home(),
+        },
     };
     let launch_env = LaunchEnv {
         store: store.root().to_path_buf(),

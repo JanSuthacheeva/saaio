@@ -1,4 +1,4 @@
-//! Where a harness keeps a session's transcript
+//! Where a harness keeps a session's transcript, and whether it kept the conversation
 
 use std::fs;
 use std::io::ErrorKind;
@@ -24,6 +24,17 @@ pub fn claude_code_kept(claude_home: &Path, session: SessionId) -> bool {
         Ok(_) => claude_code(claude_home, session).is_some(),
         Err(error) => error.kind() != ErrorKind::NotFound,
     }
+}
+
+/// True when agy kept the session's conversation (<gemini home>/antigravity-cli/conversations/
+/// <id>.db): for one it does not know, `--conversation` opens an empty one instead of failing.
+/// What cannot be looked at for another reason than its absence counts as kept.
+pub fn agy_kept(gemini_home: &Path, session: SessionId) -> bool {
+    gemini_home
+        .join("antigravity-cli/conversations")
+        .join(format!("{session}.db"))
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -65,5 +76,19 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         fs::write(dir.path().join("projects"), "not a folder").unwrap();
         assert!(claude_code_kept(dir.path(), session_id("unread")));
+    }
+
+    #[test]
+    fn keeps_an_agy_conversation_only_when_its_database_exists() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let session = session_id("kept");
+        assert!(!agy_kept(dir.path(), session), "no conversations folder");
+
+        let conversations = dir.path().join("antigravity-cli/conversations");
+        fs::create_dir_all(&conversations).unwrap();
+        assert!(!agy_kept(dir.path(), session), "no database");
+
+        fs::write(conversations.join(format!("{session}.db")), "").unwrap();
+        assert!(agy_kept(dir.path(), session));
     }
 }

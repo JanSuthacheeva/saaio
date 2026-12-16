@@ -7,12 +7,13 @@ pub mod claude_code;
 pub mod codex;
 pub mod transcript;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
 use crate::workflow::Workflow;
@@ -99,6 +100,15 @@ pub enum Output {
     Wake(String),
     /// One JSON line on stdout, exit 0: agy.
     Json(String),
+}
+
+/// Where the harnesses keep their own files.
+#[derive(Debug, Clone, Default)]
+pub struct Homes {
+    /// Claude Code's: $CLAUDE_CONFIG_DIR, else ~/.claude.
+    pub claude: PathBuf,
+    /// agy's: ~/.gemini.
+    pub gemini: PathBuf,
 }
 
 /// A harness saaio observes through its own hooks.
@@ -236,13 +246,24 @@ impl Adapter {
         }
     }
 
+    /// The files the harness needs on disk before it starts, for hooks it takes from no argument:
+    /// agy's global plugin.
+    pub fn files(self, homes: &Homes) -> Vec<(PathBuf, DefaultFile)> {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => Vec::new(),
+            Adapter::Agy => agy::plugin(&homes.gemini),
+        }
+    }
+
     /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
     /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
-    /// session resumes only by the one its hooks recorded at its first turn; agy likewise.
-    pub fn conversation(self, claude_home: &Path, session: SessionId) -> bool {
+    /// session resumes only by the one its hooks recorded at its first turn. agy: its database
+    /// exists, since agy opens an empty conversation for one it does not know.
+    pub fn conversation(self, homes: &Homes, session: SessionId) -> bool {
         match self {
-            Adapter::ClaudeCode => transcript::claude_code_kept(claude_home, session),
-            Adapter::Codex | Adapter::Agy => true,
+            Adapter::ClaudeCode => transcript::claude_code_kept(&homes.claude, session),
+            Adapter::Codex => true,
+            Adapter::Agy => transcript::agy_kept(&homes.gemini, session),
         }
     }
 
@@ -551,10 +572,6 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
             );
         }
         assert!(!Adapter::Agy.wakes_itself());
-        assert!(Adapter::Agy.conversation(
-            Path::new("/nowhere"),
-            SessionId::parse("0a910000-0000-4000-8000-000000000001").unwrap()
-        ));
         assert_eq!(
             Adapter::Agy.turn_error(Path::new("/nowhere"), |_, _| Some("x".to_string())),
             None

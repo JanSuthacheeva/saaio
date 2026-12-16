@@ -160,6 +160,13 @@ impl Env {
             .unwrap_or_else(|| PathBuf::from(".codex"))
     }
 
+    /// agy's home, ~/.gemini; agy reads no variable for it.
+    pub(crate) fn gemini_home(&self) -> PathBuf {
+        self.home
+            .as_ref()
+            .map_or_else(|| PathBuf::from(".gemini"), |home| home.join(".gemini"))
+    }
+
     /// $HOME, unless it is empty.
     pub(crate) fn user_home(&self) -> Option<&Path> {
         self.home
@@ -349,6 +356,17 @@ mod tests {
         assert_eq!(home.claude_home(), PathBuf::from("/home/jan/.claude"));
         assert_eq!(set.claude_home(), PathBuf::from("/claude"));
         assert_eq!(Env::default().claude_home(), PathBuf::from(".claude"));
+    }
+
+    #[test]
+    fn finds_agy_in_home() {
+        let home = Env {
+            home: Some(PathBuf::from("/home/jan")),
+            ..Env::default()
+        };
+
+        assert_eq!(home.gemini_home(), PathBuf::from("/home/jan/.gemini"));
+        assert_eq!(Env::default().gemini_home(), PathBuf::from(".gemini"));
     }
 
     #[test]
