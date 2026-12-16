@@ -1,0 +1,121 @@
+# Fix: the weekly stable workflow fails at clippy on `assert_is_empty`
+
+Report: "The weekly stable workflow (.github/workflows/stable.yml) fails on main on Linux and
+macOS: run 49435986740 (2026-12-15) stops at `cargo +stable clippy --all-targets --locked -- -D
+warnings` because clippy has a new lint, assert_is_empty. Rewrite those asserts the way the lint
+wants rather than allowing it; they must still pass clippy and tests on the pinned toolchain
+(1.95.0). Clippy stops before the tests, so also check that the tests pass on latest stable. Check
+whether the older failed runs had another cause that still stands. Prove it by running the stable
+workflow on the branch. PR #147 touches src/adapter.rs, so keep the change there minimal. The disk
+has little free space: avoid needless full builds."
+
+## Report
+
+Expected: the `stable` workflow passes on main on Linux and macOS: clippy and the tests on the
+latest stable Rust.
+Actual: every scheduled run since 2026-11-02 failed at the clippy step; the test step was skipped
+each time, so nothing is known about the tests on a stable newer than the pinned 1.95.0.
+Steps and environment: `gh workflow run stable.yml`, or its Monday schedule; rustc 1.99.1 (runs of
+2026-11-02 and 11-09), 1.100.0 (11-16, 11-23), 1.100.1 (11-30, 12-07, 12-15).
+
+## Reproduction
+
+The seven failed scheduled runs, read from `gh run view <id> --log-failed`:
+
+| Run | Date | rustc | Linux | macOS |
+|---|---|---|---|---|
+| 41470810959 | 2026-11-02 | 1.99.1 | clippy: 4 places | clippy: same |
+| 42648378549 | 2026-11-09 | 1.99.1 | clippy: 5 | clippy: same |
+| 43896100824 | 2026-11-16 | 1.100.0 | clippy: 5 | clippy: same |
+| 45231736402 | 2026-11-23 | 1.100.0 | clippy: 5 | cancelled after 15 min, no step ran |
+| 46488923621 | 2026-11-30 | 1.100.1 | clippy: 6 | clippy: same |
+| 47896363276 | 2026-12-07 | 1.100.1 | clippy: 6 | cancelled after 15 min, no step ran |
+| 49435986740 | 2026-12-15 | 1.100.1 | clippy: 8 | clippy: same |
+
+Every error in every run is `clippy::assert_is_empty` ("used `assert!` to check that a value is
+empty"); no run has another error. The count only grew as new asserts of that shape were merged.
+The two cancelled macOS jobs never got a runner (no steps, ended exactly 15 minutes after they
+were queued): GitHub's side, nothing in the repository.
+
+Locally, at 0bce385, with the 1.99.1 toolchain that is installed (the lint is in it, and it flags
+the same places as CI's 1.100.1):
+
+    cargo +1.99.1 clippy --all-targets --locked -- -D warnings
+    # error: used `assert!` to check that a value is empty
+    #    --> tests/cli/stack.rs:128:5
+    #    --> src/adapter.rs:499:9
+    #    --> src/config/tests.rs:279:5
+    #    --> src/processes.rs:111:9
+    #    --> src/server/tests/program_status.rs:95:5
+    #    --> src/server/tests/program_status.rs:321:5
+    #    --> src/stack.rs:169:9
+    #    --> src/stack.rs:170:9
+    # error: could not compile `saaio` (lib test) due to 7 previous errors
+
+Fails every run.
+
+## Root cause
+
+Clippy since Rust 1.99 has `assert_is_empty` in a group `-D warnings` denies: it flags
+`assert!(x.is_empty())` without a message, since a failure prints nothing about `x`, and suggests
+`assert_eq!` against an empty value. Eight test asserts have that shape. The other 31
+`assert!(... .is_empty(), ...)` in the repository carry a message or join two conditions and are
+not flagged. The pinned 1.95.0 does not know the lint, so CI never saw it.
+
+Proven by experiment: with the eight asserts rewritten as under Fix,
+`cargo +1.99.1 clippy --all-targets --locked -- -D warnings` finishes without an error (the
+experiment was reverted).
+
+## Fix
+
+Each flagged assert becomes an `assert_eq!` against an empty vector, in the two forms the tests
+already use (`Vec::<FlowId>::new()` in `src/store.rs`, `vec![]` in `src/program_status.rs`):
+
+| Place | Becomes |
+|---|---|
+| `src/adapter.rs:499` | `assert_eq!(Adapter::Codex.resume_wiring(Some(&current)), Vec::<String>::new());` |
+| `src/config/tests.rs:279` | `assert_eq!(fix.branch_types, Vec::<String>::new());` |
+| `src/processes.rs:111` | `assert_eq!(under(&all, 301), Vec::<&Process>::new());` |
+| `src/stack.rs:169` | `assert_eq!(on_merge(&flows, &flows[0], ""), vec![]);` |
+| `src/stack.rs:170` | `assert_eq!(on_merge(&flows, &flows[1], "main"), vec![]);` |
+| `src/server/tests/program_status.rs:95` and `:321` | `assert_eq!(blockers(&store, id), Vec::<String>::new());` |
+| `tests/cli/stack.rs:128` | `assert_eq!(lab.branches(), Vec::<String>::new());` |
+
+`vec![]` only where the element type is inferred (stack.rs); a `Vec<String>` or `Vec<&Process>`
+compared with `vec![]` is ambiguous. One line changes in `src/adapter.rs`, which PR #147 also
+edits. No production code changes.
+
+## Also affected
+
+- The tests on latest stable have not run since 2026-10-27 (1.99.1, green). Whether they pass on
+  1.100.1 is unknown until the workflow runs on the branch; a failure there is a second bug.
+- PR #147 and any other open branch may add asserts of the flagged shape; only the stable
+  workflow catches them, after the merge.
+- The weekly run failed seven times before anyone read it: a scheduled run on main notifies
+  nobody in a way that was noticed.
+
+## Assumptions
+
+- No regression test of its own: the check is the stable workflow, and locally
+  `cargo +1.99.1 clippy`.
+- No CHANGELOG entry: nothing a user can see changes.
+- `stable.yml` stays without `--all-features`: it mirrors `cargo install --git`, which never
+  builds `saaio-site`.
+- The branch is pushed before the merge request is written, since the proof asked for is a
+  `workflow_dispatch` run on it.
+
+## Open questions
+
+1. Make a failed weekly run visible (an issue opened by the workflow, say)? - recommended: not in
+   this fix; a roadmap item or a flow of its own if wanted.
+
+## Tasks
+
+- [ ] Rewrite the eight asserts as in Fix (`cargo +1.99.1 clippy --all-targets --locked -- -D
+  warnings` fails today with `used assert! to check that a value is empty` at those eight places
+  and passes after); on the pinned toolchain `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` pass
+- [ ] Name this plan in CLAUDE.md's list of plans
+- [ ] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
+  both jobs green, the clippy and the test step each; if the test step fails on stable, stop and
+  report it as its own bug
