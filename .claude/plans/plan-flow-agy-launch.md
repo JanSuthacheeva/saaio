@@ -179,3 +179,50 @@ refuses, before and after, so the trust dialog that follows it still counts.
 - [x] Refuse an untrusted repository for agy in `saaio start`, count `ANTIGRAVITY_AGENT` as an agent's shell and add agy to `TOOLS`, with CLI tests
 - [x] Update docs/*.md, README.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
 - [x] End-to-end check with real agy in scratch folders and a scratch store: a worker with a tool call and a queued master message, a server restart that resumes it with news waiting, a plain session, the master; the real `~/.gemini/config` unchanged
+
+## Review
+
+Reviewed 2026-12-16 at d969d21 against main, without the conversation that built it. No defect
+found in the production code.
+
+**Fixed**
+
+- Two tests were missing: with `past_start` taken out of `typing.rs`, and with a reopened pane
+  keeping `rested`, every agy server test still passed. Two new tests fail on those changes
+  (76f790a).
+- `saaio --help` said trust covers Codex's worktrees only, and no page named `SAAIO_EXE`
+  (2dfbe1f; help text, comments and docs only).
+- New asserts of the shape main removed in #148, which clippy on stable denies (e43e526).
+
+**Open**
+
+- The branch conflicts with main (2794745) in `CLAUDE.md` (the list of plans: keep both new names)
+  and `src/adapter.rs` (the agy test: keep this branch's, already in main's form). Merge main
+  before the pull request, then run the checks again.
+- Hooks running from the real global plugin folder were never seen, only the files loading from it
+  and the hooks running from a project's folder. Recommended: one real worker before the release.
+- Not provable without agy: a worker whose conversation is gone starts again with its first prompt,
+  and news waiting for it is pasted at the same idle report. Recommended: try it in agy-status.
+- An agy that reports nothing for its first 10 s counts as one that never reports, so news typed
+  then can be lost on a very slow start. Accepted as planned: waiting longer would hold news from an
+  agy that cannot report.
+
+**Where to look**
+
+1. `src/adapter/agy/hooks.json` and `agy::plugin`, then `Server::open_pane` and `write_files`: what
+   is written to the person's own agy folder, when, and what a failed write does.
+2. `Server::past_start` and `at_prompt` (`src/server/news.rs`), with `rested` in
+   `program_status.rs` and `panes.rs`: when text is typed into an agy pane.
+3. `transcript::agy_kept` through `worker_spec`: resume, or start again.
+4. `refuse_untrusted` (`src/cli/commands/start.rs`): agy gets a worktree's trust only in a trusted
+   repository.
+
+The rest is routine: docs, the config example, `master-v15.md` and `config-v5.toml` (compared
+byte for byte with main's master.md and v0.3.1's example).
+
+**Checks**
+
+Tests with all features, clippy and fmt passed at 2dfbe1f; only this plan changed since. Clippy
+1.99.1 still names nine asserts, all in places main fixed in #148. The security review's
+checklist was gone through in the same pass, not by a separate agent: no finding. The fixes were
+not reviewed independently; none changes what production code does beyond the help text.
