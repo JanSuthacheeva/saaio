@@ -6,6 +6,7 @@
     reason = "tests set up their files, read PATH and unwrap directly"
 )]
 
+mod agy_hooks;
 mod bug_report;
 mod completions;
 mod home;

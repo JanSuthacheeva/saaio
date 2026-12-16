@@ -1,5 +1,6 @@
 //! `Adapter`: a harness's wiring, its instructions and its hook events as flow events
 
+pub mod agy;
 mod answer;
 pub mod calls;
 pub mod claude_code;
@@ -42,8 +43,8 @@ pub fn worker_prompt(base: Option<&str>) -> String {
     }
 }
 
-/// Codex has no Skill tool event; a single SKILL.md read is the phase signal.
-const CODEX_PHASE_PROMPT: &str = "For each workflow skill, read its SKILL.md only when you begin \
+/// Codex and agy have no Skill tool event; a single SKILL.md read is the phase signal.
+const PHASE_PROMPT: &str = "For each workflow skill, read its SKILL.md only when you begin \
 working on that skill. Never read workflow skills ahead, even in separate commands. saaio \
 observes the SKILL.md read to start the configured phase; a command reading several phase \
 skills at once changes no phase.";
@@ -67,6 +68,9 @@ pub enum Turn {
 /// Which lines of a file a reader looks for.
 pub type LineMatch = dyn Fn(&str) -> bool;
 
+/// Reads the last line of a file that matches; None when there is none or it cannot be read.
+pub type LineReader<'a> = dyn Fn(&Path, &LineMatch) -> Option<String> + 'a;
+
 /// Who answers a permission request a hook reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Approver {
@@ -76,6 +80,27 @@ pub enum Approver {
     Reviewer,
 }
 
+/// What `saaio hook` hands back to the harness that ran it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reply {
+    Nothing,
+    /// News for the session, which goes on with it: a Stop's hand-over.
+    News(String),
+    /// The session's instructions, at its start.
+    Instructions(String),
+}
+
+/// How a reply reaches its harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    /// Nothing printed, exit 0.
+    Silent,
+    /// The news on stderr, exit 2: Claude Code and Codex.
+    Wake(String),
+    /// One JSON line on stdout, exit 0: agy.
+    Json(String),
+}
+
 /// A harness saaio observes through its own hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
@@ -83,14 +108,17 @@ pub enum Approver {
 pub enum Adapter {
     ClaudeCode,
     Codex,
+    Agy,
 }
 
 impl Adapter {
-    /// "claude-code" -> ClaudeCode, "codex" -> Codex; None for a name saaio does not know.
+    /// "claude-code" -> ClaudeCode, "codex" -> Codex, "agy" -> Agy; None for a name saaio does
+    /// not know.
     pub fn named(name: &str) -> Option<Adapter> {
         match name {
             "claude-code" => Some(Adapter::ClaudeCode),
             "codex" => Some(Adapter::Codex),
+            "agy" => Some(Adapter::Agy),
             _ => None,
         }
     }
@@ -99,44 +127,59 @@ impl Adapter {
         match self {
             Adapter::ClaudeCode => "claude-code",
             Adapter::Codex => "codex",
+            Adapter::Agy => "agy",
         }
     }
 
     /// The arguments that make the harness report to `<flow_exe> hook <name>` and wait for the
     /// master's messages, inserted right after the program in the agent's argv, fresh and resumed;
     /// with `trusted`, Codex trusts that folder (else it asks in its pane); with `base`, the worker
-    /// is told its merge request targets it.
+    /// is told its merge request targets it. Nothing for agy, whose hooks are no arguments and
+    /// whose instructions its SessionStart hook hands over.
     pub fn wiring(
         self,
         flow_exe: &Path,
         trusted: Option<&Path>,
         base: Option<&str>,
     ) -> Vec<String> {
-        let prompt = worker_prompt(base);
+        let instructions = self.worker_instructions(base);
         match self {
             Adapter::ClaudeCode => vec!["--settings".to_string(), claude_code::settings(flow_exe)]
                 .into_iter()
-                .chain(self.instruct(&prompt))
+                .chain(self.instruct(&instructions))
                 .collect(),
             Adapter::Codex => codex::hooks(flow_exe)
                 .into_iter()
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
-                .chain(self.instruct(&format!("{prompt} {CODEX_PHASE_PROMPT}")))
+                .chain(self.instruct(&instructions))
                 .collect(),
+            Adapter::Agy => Vec::new(),
+        }
+    }
+
+    /// What a worker is told on top of its harness's own instructions: `worker_prompt(base)`,
+    /// and for a harness with no Skill tool event when to read a workflow skill.
+    pub fn worker_instructions(self, base: Option<&str>) -> String {
+        let prompt = worker_prompt(base);
+        match self {
+            Adapter::ClaudeCode => prompt,
+            Adapter::Codex | Adapter::Agy => format!("{prompt} {PHASE_PROMPT}"),
         }
     }
 
     /// The arguments a resumed worker or master adds after its wiring, so it reads this launch's
-    /// instructions: Claude Code's `claude_code::resume_args` for its `version`; nothing for Codex.
+    /// instructions: Claude Code's `claude_code::resume_args` for its `version`; nothing for Codex
+    /// and agy.
     pub fn resume_wiring(self, version: Option<&Version>) -> Vec<String> {
         match self {
             Adapter::ClaudeCode => claude_code::resume_args(version),
-            Adapter::Codex => Vec::new(),
+            Adapter::Codex | Adapter::Agy => Vec::new(),
         }
     }
 
     /// The arguments that make a plain session report to `<flow_exe> hook <name>`: no master
-    /// waiter, no worker prompt, since it is the user's own; `trusted` as for `wiring`.
+    /// waiter, no worker prompt, since it is the user's own; `trusted` as for `wiring`. Nothing for
+    /// agy.
     pub fn plain_wiring(self, flow_exe: &Path, trusted: Option<&Path>) -> Vec<String> {
         match self {
             Adapter::ClaudeCode => vec![
@@ -147,18 +190,20 @@ impl Adapter {
                 .into_iter()
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
                 .collect(),
+            Adapter::Agy => Vec::new(),
         }
     }
 
-    /// How a prompt calls a skill: "/ship-fix" in Claude Code, "$ship-fix" in Codex.
+    /// How a prompt calls a skill: "/ship-fix" in Claude Code and agy, "$ship-fix" in Codex.
     pub fn skill_call(self, skill: &str) -> String {
         match self {
-            Adapter::ClaudeCode => format!("/{skill}"),
+            Adapter::ClaudeCode | Adapter::Agy => format!("/{skill}"),
             Adapter::Codex => format!("${skill}"),
         }
     }
 
-    /// The arguments that add `text` to the session's instructions.
+    /// The arguments that add `text` to the session's instructions; none for agy, which takes
+    /// them from its SessionStart hook.
     pub fn instruct(self, text: &str) -> Vec<String> {
         match self {
             Adapter::ClaudeCode => vec!["--append-system-prompt".to_string(), text.to_string()],
@@ -166,45 +211,46 @@ impl Adapter {
                 "-c".to_string(),
                 format!("developer_instructions={}", codex::toml_string(text)),
             ],
+            Adapter::Agy => Vec::new(),
         }
     }
 
     /// True when the session wakes itself for news (Claude Code: an asyncRewake `saaio wait`); false
-    /// when saaio hands news over at its Stop and saaio server types it in (Codex).
+    /// when saaio hands news over at its Stop and saaio server types it in (Codex, agy).
     pub fn wakes_itself(self) -> bool {
         match self {
             Adapter::ClaudeCode => true,
-            Adapter::Codex => false,
+            Adapter::Codex | Adapter::Agy => false,
         }
     }
 
     /// The environment a session with a waiter runs in: Claude Code's wake cap raised to
-    /// `claude_code::WAKE_CAP`; nothing for Codex, which wakes by typing.
+    /// `claude_code::WAKE_CAP`; nothing for Codex and agy, which wake by typing.
     pub fn waiter_env(self) -> Vec<(String, String)> {
         match self {
             Adapter::ClaudeCode => vec![(
                 claude_code::WAKE_CAP_ENV.to_string(),
                 claude_code::WAKE_CAP.to_string(),
             )],
-            Adapter::Codex => Vec::new(),
+            Adapter::Codex | Adapter::Agy => Vec::new(),
         }
     }
 
     /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
     /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
-    /// session resumes only by the one its hooks recorded at its first turn.
+    /// session resumes only by the one its hooks recorded at its first turn; agy likewise.
     pub fn conversation(self, claude_home: &Path, session: SessionId) -> bool {
         match self {
             Adapter::ClaudeCode => transcript::claude_code_kept(claude_home, session),
-            Adapter::Codex => true,
+            Adapter::Codex | Adapter::Agy => true,
         }
     }
 
-    /// True when the harness runs a hook on a turn that failed (Claude Code's StopFailure); false
-    /// when only its status report says so (Codex).
+    /// True when the harness runs a hook on a turn that failed (Claude Code's StopFailure, agy's
+    /// Stop with terminationReason ERROR); false when only its status report says so (Codex).
     pub fn hooks_failed_turn(self) -> bool {
         match self {
-            Adapter::ClaudeCode => true,
+            Adapter::ClaudeCode | Adapter::Agy => true,
             Adapter::Codex => false,
         }
     }
@@ -215,7 +261,8 @@ impl Adapter {
     /// its instructions; and,
     /// when it starts `fresh`, an opening prompt for a harness that hears of news only after its
     /// first turn (Codex: before it, its pane may still show a trust prompt, so saaio types nothing).
-    /// Resumed, it reads these instructions where its harness's `version` allows it.
+    /// Resumed, it reads these instructions where its harness's `version` allows it. agy's is its
+    /// agent's unchanged: its hooks are no arguments.
     pub fn wire_master(
         self,
         mut argv: Vec<String>,
@@ -230,6 +277,7 @@ impl Adapter {
                 claude_code::master_settings(flow_exe),
             ],
             Adapter::Codex => codex::hooks(flow_exe),
+            Adapter::Agy => Vec::new(),
         };
         wiring.extend(self.instruct(instructions));
         if !fresh {
@@ -244,23 +292,46 @@ impl Adapter {
     }
 
     /// Where a hook event leaves the session's turn, so the server types only into an idle
-    /// session; None for an event that is neither.
-    pub fn turn(self, payload: &Value) -> Option<Turn> {
+    /// session; None for an event that is neither. `last_line` reads the last line that matches
+    /// in a file the payload names, for a harness whose payload does not say it all.
+    pub fn turn(self, payload: &Value, last_line: &LineReader) -> Option<Turn> {
         match self {
             Adapter::ClaudeCode => claude_code::turn(payload),
             Adapter::Codex => codex::turn(payload),
+            Adapter::Agy => agy::turn(payload, last_line),
         }
     }
 
-    /// The payload is the hook before a tool call (PreToolUse in both harnesses).
+    /// How this harness takes a hook's reply. Claude Code and Codex wake on news (exit 2) and
+    /// read nothing else; agy reads one JSON object from every hook, `{}` when there is nothing
+    /// to say.
+    pub fn output(self, reply: &Reply) -> Output {
+        match (self, reply) {
+            (Adapter::Agy, reply) => Output::Json(agy::reply(reply)),
+            (Adapter::ClaudeCode | Adapter::Codex, Reply::News(news)) => Output::Wake(news.clone()),
+            (Adapter::ClaudeCode | Adapter::Codex, _) => Output::Silent,
+        }
+    }
+
+    /// The payload is the hook whose reply carries the session's instructions; never for a
+    /// harness that takes them as arguments (`instruct`).
+    pub fn takes_instructions(self, payload: &Value) -> bool {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => false,
+            Adapter::Agy => agy::takes_instructions(payload),
+        }
+    }
+
+    /// The payload is the hook before a tool call (PreToolUse in every harness).
     pub fn before_tool(self, payload: &Value) -> bool {
         match self {
             Adapter::ClaudeCode | Adapter::Codex => payload["hook_event_name"] == "PreToolUse",
+            Adapter::Agy => agy::before_tool(payload),
         }
     }
 
-    /// The shell line of a call to the shell tool (Bash in both harnesses) before it runs; None
-    /// for any other event or tool.
+    /// The shell line of a call to the shell tool (Bash in Claude Code and Codex, run_command in
+    /// agy) before it runs; None for any other event or tool.
     pub fn command(self, payload: &Value) -> Option<&str> {
         match self {
             Adapter::ClaudeCode | Adapter::Codex => {
@@ -269,30 +340,28 @@ impl Adapter {
                 }
                 payload["tool_input"]["command"].as_str()
             }
+            Adapter::Agy => agy::command(payload),
         }
     }
 
-    /// The payload is a tool call that asks the user (Claude Code's AskUserQuestion), so the
-    /// flow waits on it rather than works.
+    /// The payload is a tool call that asks the user (Claude Code's AskUserQuestion, agy's
+    /// ask_question), so the flow waits on it rather than works.
     pub fn asks(self, payload: &Value) -> bool {
         match self {
             Adapter::ClaudeCode => {
                 self.before_tool(payload) && payload["tool_name"] == "AskUserQuestion"
             }
             Adapter::Codex => false,
+            Adapter::Agy => agy::asks(payload),
         }
     }
 
     /// Who answers this payload's permission request: Codex's automatic reviewer when the
     /// rollout's turn routes approvals to it, else the user. `last_line` reads the last line that
     /// matches in a file the payload names; it is called only for a Codex PermissionRequest.
-    pub fn approver(
-        self,
-        payload: &Value,
-        last_line: impl FnOnce(&Path, &LineMatch) -> Option<String>,
-    ) -> Approver {
+    fn approver(self, payload: &Value, last_line: &LineReader) -> Approver {
         match self {
-            Adapter::ClaudeCode => Approver::User,
+            Adapter::ClaudeCode | Adapter::Agy => Approver::User,
             Adapter::Codex => codex::approver(payload, last_line),
         }
     }
@@ -307,24 +376,34 @@ impl Adapter {
         last_line: impl FnOnce(&Path, &LineMatch) -> Option<String>,
     ) -> Option<String> {
         match self {
-            Adapter::ClaudeCode => None,
+            Adapter::ClaudeCode | Adapter::Agy => None,
             Adapter::Codex => codex::turn_error(transcript, last_line),
         }
     }
 
     /// The flow events one hook payload means; empty for one that means nothing. A permission
-    /// request the reviewer answers waits for no one.
+    /// request the reviewer answers waits for no one. `last_line` reads the last line that matches
+    /// in a file the payload names: what the payload itself lacks.
     pub fn translate(
         self,
         payload: &Value,
         workflow: &Workflow,
-        approver: Approver,
+        last_line: &LineReader,
     ) -> Vec<EventKind> {
         match self {
             Adapter::ClaudeCode => claude_code::translate(payload, workflow),
-            Adapter::Codex => codex::translate(payload, workflow, approver),
+            Adapter::Codex => {
+                codex::translate(payload, workflow, self.approver(payload, last_line))
+            }
+            Adapter::Agy => agy::translate(payload, workflow, last_line),
         }
     }
+}
+
+/// The skill a prompt typed as "/name args" names.
+pub(crate) fn typed_skill(prompt: &str) -> Option<&str> {
+    let first = prompt.split_whitespace().next()?;
+    first.strip_prefix('/').filter(|name| !name.is_empty())
 }
 
 /// Text cut to REPORT_TEXT_LIMIT chars.
@@ -379,6 +458,10 @@ mod tests {
         assert_eq!(Adapter::ClaudeCode.name(), "claude-code");
         assert_eq!(Adapter::named("codex"), Some(Adapter::Codex));
         assert_eq!(Adapter::Codex.name(), "codex");
+        assert_eq!(Adapter::named("agy"), Some(Adapter::Agy));
+        assert_eq!(Adapter::Agy.name(), "agy");
+        let agy: Adapter = serde_json::from_value(Value::from("agy")).unwrap();
+        assert_eq!(agy, Adapter::Agy);
         assert_eq!(Adapter::named("pi"), None);
     }
 
@@ -386,6 +469,7 @@ mod tests {
     fn calls_a_skill_as_its_harness_does() {
         assert_eq!(Adapter::ClaudeCode.skill_call("ship-fix"), "/ship-fix");
         assert_eq!(Adapter::Codex.skill_call("ship-fix"), "$ship-fix");
+        assert_eq!(Adapter::Agy.skill_call("ship-fix"), "/ship-fix");
     }
 
     #[test]
@@ -420,7 +504,82 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         let codex = Adapter::Codex.wiring(exe, None, Some("flow/shop-216"));
         assert_eq!(
             codex[codex.len() - 2..],
-            Adapter::Codex.instruct(&format!("{prompt} {CODEX_PHASE_PROMPT}"))
+            Adapter::Codex.instruct(&format!("{prompt} {PHASE_PROMPT}"))
+        );
+    }
+
+    #[test]
+    fn tells_a_worker_without_a_skill_event_when_to_read_a_workflow_skill() {
+        let base = Some("flow/shop-216");
+
+        assert_eq!(
+            Adapter::ClaudeCode.worker_instructions(base),
+            worker_prompt(base)
+        );
+        for adapter in [Adapter::Codex, Adapter::Agy] {
+            assert_eq!(
+                adapter.worker_instructions(base),
+                format!("{} {PHASE_PROMPT}", worker_prompt(base))
+            );
+            assert_eq!(
+                adapter.worker_instructions(None),
+                format!("{WORKER_PROMPT} {PHASE_PROMPT}")
+            );
+        }
+    }
+
+    #[test]
+    fn agy_takes_no_arguments_until_saaio_launches_it() {
+        let exe = Path::new("/bin/saaio");
+        let folder = Path::new("/worktree");
+        let current = semver::Version::new(1, 5, 30);
+        let argv = vec!["agy".to_string(), "-i".to_string()];
+
+        assert!(
+            Adapter::Agy
+                .wiring(exe, Some(folder), Some("main"))
+                .is_empty()
+        );
+        assert!(Adapter::Agy.plain_wiring(exe, Some(folder)).is_empty());
+        assert!(Adapter::Agy.resume_wiring(Some(&current)).is_empty());
+        assert!(Adapter::Agy.instruct("be brief").is_empty());
+        assert!(Adapter::Agy.waiter_env().is_empty());
+        for fresh in [true, false] {
+            assert_eq!(
+                Adapter::Agy.wire_master(argv.clone(), exe, "md", fresh, Some(&current)),
+                argv
+            );
+        }
+        assert!(!Adapter::Agy.wakes_itself());
+        assert!(Adapter::Agy.conversation(
+            Path::new("/nowhere"),
+            SessionId::parse("0a910000-0000-4000-8000-000000000001").unwrap()
+        ));
+        assert_eq!(
+            Adapter::Agy.turn_error(Path::new("/nowhere"), |_, _| Some("x".to_string())),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_agys_tool_calls_through_its_own_keys() {
+        let fixture = |name: &str| -> Value {
+            let path = format!(
+                "{}/src/adapter/fixtures/agy/{name}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let run = fixture("pre_run_command");
+
+        assert!(Adapter::Agy.before_tool(&run));
+        assert_eq!(Adapter::Agy.command(&run), Some("echo exit1"));
+        assert!(!Adapter::Agy.asks(&run));
+        assert!(Adapter::Agy.asks(&fixture("pre_ask_question")));
+        assert!(!Adapter::Agy.before_tool(&fixture("post_run_command")));
+        assert!(
+            !Adapter::ClaudeCode.before_tool(&run),
+            "another harness's keys"
         );
     }
 
@@ -457,7 +616,7 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         );
         assert_eq!(
             worker[worker.len() - 2..],
-            Adapter::Codex.instruct(&format!("{WORKER_PROMPT} {CODEX_PHASE_PROMPT}"))
+            Adapter::Codex.instruct(&format!("{WORKER_PROMPT} {PHASE_PROMPT}"))
         );
         assert_eq!(
             Adapter::Codex.plain_wiring(exe, Some(folder)),
@@ -550,25 +709,76 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         let event = |name: &str| serde_json::json!({ "hook_event_name": name });
 
         assert_eq!(
-            Adapter::Codex.turn(&event("UserPromptSubmit")),
+            Adapter::Codex.turn(&event("UserPromptSubmit"), &|_, _| None),
             Some(Turn::Began)
         );
-        assert_eq!(Adapter::Codex.turn(&event("Stop")), Some(Turn::Ended));
-        assert_eq!(Adapter::Codex.turn(&event("Interrupt")), Some(Turn::Idle));
-        assert_eq!(Adapter::Codex.turn(&event("PreCompact")), Some(Turn::Began));
         assert_eq!(
-            Adapter::Codex.turn(&event("PostCompact")),
+            Adapter::Codex.turn(&event("Stop"), &|_, _| None),
+            Some(Turn::Ended)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("Interrupt"), &|_, _| None),
+            Some(Turn::Idle)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("PreCompact"), &|_, _| None),
+            Some(Turn::Began)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("PostCompact"), &|_, _| None),
             Some(Turn::Idle),
             "no Stop follows a compaction"
         );
-        assert_eq!(Adapter::Codex.turn(&event("PreToolUse")), None);
+        assert_eq!(
+            Adapter::Codex.turn(&event("PreToolUse"), &|_, _| None),
+            None
+        );
         let subagent = serde_json::json!({ "hook_event_name": "Stop", "agent_id": "01a1" });
         assert_eq!(
-            Adapter::Codex.turn(&subagent),
+            Adapter::Codex.turn(&subagent, &|_, _| None),
             None,
             "a subagent's turn is not the session's"
         );
-        assert_eq!(Adapter::ClaudeCode.turn(&event("Stop")), Some(Turn::Ended));
+        assert_eq!(
+            Adapter::ClaudeCode.turn(&event("Stop"), &|_, _| None),
+            Some(Turn::Ended)
+        );
+    }
+
+    #[test]
+    fn asks_the_transcript_who_answers_a_codex_permission_request() {
+        let fixture = |name: &str| -> String {
+            let path = format!(
+                "{}/src/adapter/fixtures/codex/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            std::fs::read_to_string(path).unwrap()
+        };
+        let payload: Value =
+            serde_json::from_str(&fixture("permission_bash_reviewed.json")).unwrap();
+        let rollout = fixture("rollout_auto_review.jsonl");
+        let reviewed = |_: &Path, matches: &LineMatch| {
+            rollout
+                .lines()
+                .rev()
+                .find(|line| matches(line))
+                .map(str::to_string)
+        };
+        let waits = |kinds: Vec<EventKind>| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::PermissionPending { .. }))
+        };
+
+        let workflow = Workflow::builtin();
+        assert!(!waits(
+            Adapter::Codex.translate(&payload, &workflow, &reviewed)
+        ));
+        assert!(waits(Adapter::Codex.translate(
+            &payload,
+            &workflow,
+            &|_, _| None
+        )));
     }
 
     #[test]
@@ -603,9 +813,49 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     }
 
     #[test]
-    fn only_claude_code_hooks_a_failed_turn() {
+    fn codex_alone_runs_no_hook_on_a_failed_turn() {
         assert!(Adapter::ClaudeCode.hooks_failed_turn());
+        assert!(Adapter::Agy.hooks_failed_turn());
         assert!(!Adapter::Codex.hooks_failed_turn());
+    }
+
+    #[test]
+    fn claude_code_and_codex_wake_on_news_and_print_nothing_else() {
+        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
+            assert_eq!(
+                adapter.output(&Reply::News("the master says go".to_string())),
+                Output::Wake("the master says go".to_string())
+            );
+            assert_eq!(adapter.output(&Reply::Nothing), Output::Silent);
+            assert_eq!(
+                adapter.output(&Reply::Instructions("be brief".to_string())),
+                Output::Silent
+            );
+            assert!(
+                !adapter
+                    .takes_instructions(&serde_json::json!({ "hook_event_name": "SessionStart" }))
+            );
+        }
+    }
+
+    #[test]
+    fn agy_reads_json_from_every_hook() {
+        for reply in [
+            Reply::Nothing,
+            Reply::News("go on".to_string()),
+            Reply::Instructions("be brief".to_string()),
+        ] {
+            let Output::Json(line) = Adapter::Agy.output(&reply) else {
+                panic!("{reply:?}");
+            };
+            assert_eq!(line, agy::reply(&reply));
+        }
+        let start = serde_json::json!({
+            "hookEventName": "SessionStart",
+            "conversationId": "a",
+            "rootConversationId": "a",
+        });
+        assert!(Adapter::Agy.takes_instructions(&start));
     }
 
     #[test]

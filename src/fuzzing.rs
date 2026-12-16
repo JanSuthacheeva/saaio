@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::adapter::{Adapter, Approver};
+use crate::adapter::{Adapter, LineReader, Output, Reply};
 use crate::event::{EVENT_VERSION, Event};
 use crate::fold;
 use crate::id::FlowId;
@@ -57,31 +57,79 @@ pub fn log(bytes: &[u8]) {
 ///
 /// When the adapter panics, or an event it makes does not survive its line.
 pub fn claude_code_hook(text: &str) {
-    hook(Adapter::ClaudeCode, text, Approver::User);
+    hook(Adapter::ClaudeCode, text, &|_, _| None);
 }
 
-/// Any text as a Codex hook payload, for either approver.
+/// Any text as a Codex hook payload, for either approver: a rollout that says nothing, and one
+/// whose turn routes approvals to the reviewer.
 ///
 /// # Panics
 ///
 /// When the adapter panics, or an event it makes does not survive its line.
 pub fn codex_hook(text: &str) {
-    hook(Adapter::Codex, text, Approver::User);
-    hook(Adapter::Codex, text, Approver::Reviewer);
+    hook(Adapter::Codex, text, &|_, _| None);
+    let turn = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|payload| payload["turn_id"].as_str().map(str::to_string));
+    let reviewed = serde_json::json!({
+        "type": "turn_context",
+        "payload": { "turn_id": turn, "approvals_reviewer": "auto_review" },
+    })
+    .to_string();
+    hook(Adapter::Codex, text, &|_, matches| {
+        matches(&reviewed).then(|| reviewed.clone())
+    });
+}
+
+/// Any text as an agy hook payload, with a transcript that answers every read with nothing and
+/// with that text as its line: what Adapter::Agy makes of it survives the log, and its reply is
+/// JSON.
+///
+/// # Panics
+///
+/// When the adapter panics, an event it makes does not survive its line, or a reply is not one
+/// line holding a JSON object.
+pub fn agy_hook(text: &str) {
+    hook(Adapter::Agy, text, &|_, _| None);
+    agy_hook_reading(text, text);
+}
+
+/// Any text as an agy hook payload whose transcript answers every read with `line`, and both as
+/// what a reply carries.
+///
+/// # Panics
+///
+/// As `agy_hook`.
+pub fn agy_hook_reading(text: &str, line: &str) {
+    hook(Adapter::Agy, text, &|_, _| Some(line.to_string()));
+    for said in [text, line] {
+        for reply in [
+            Reply::Nothing,
+            Reply::News(said.to_string()),
+            Reply::Instructions(said.to_string()),
+        ] {
+            let Output::Json(printed) = Adapter::Agy.output(&reply) else {
+                panic!("agy reads JSON, not {:?}", Adapter::Agy.output(&reply));
+            };
+            assert!(!printed.contains('\n'), "one line: {printed:?}");
+            let parsed: Value = serde_json::from_str(&printed).expect("a reply agy can parse");
+            assert!(parsed.is_object(), "{printed}");
+        }
+    }
 }
 
 /// Every event a payload means, through the adapter's whole surface; text that is not JSON ends
 /// where saaio hook stops.
-fn hook(adapter: Adapter, text: &str, approver: Approver) {
+fn hook(adapter: Adapter, text: &str, last_line: &LineReader) {
     let Ok(payload) = serde_json::from_str::<Value>(text) else {
         return;
     };
-    adapter.turn(&payload);
+    adapter.turn(&payload, last_line);
     adapter.before_tool(&payload);
     adapter.command(&payload);
     adapter.asks(&payload);
-    adapter.approver(&payload, |_, _| None);
-    for kind in adapter.translate(&payload, &Workflow::builtin(), approver) {
+    adapter.takes_instructions(&payload);
+    for kind in adapter.translate(&payload, &Workflow::builtin(), last_line) {
         log_line(&Event::new(0, kind).to_line());
     }
 }

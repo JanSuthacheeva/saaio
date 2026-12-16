@@ -1,0 +1,23 @@
+{
+ "artifactDirectoryPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000005",
+ "conversationId": "0a910000-0000-4000-8000-000000000005",
+ "cwd": "/work/shop",
+ "hookEventName": "PreToolUse",
+ "lastUserInput": "Start exactly this shell command with run_command as a background command (set WaitMsBeforeAsync to 500): sleep 45. Do not wait for it or check on it. Immediately answer with the single word STARTED.",
+ "modelName": "gemini-4-hydrogen-low",
+ "rootConversationId": "0a910000-0000-4000-8000-000000000005",
+ "stepIdx": 2,
+ "toolCall": {
+  "args": {
+   "CommandLine": "sleep 45",
+   "WaitMsBeforeAsync": 500,
+   "toolSummary": "Sleep background command"
+  },
+  "id": "call_9006371934677967966",
+  "name": "run_command"
+ },
+ "transcriptPath": "/Users/jan/.gemini/antigravity-cli/brain/0a910000-0000-4000-8000-000000000005/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/work/shop"
+ ]
+}

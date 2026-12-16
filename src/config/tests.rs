@@ -474,7 +474,7 @@ fn refuses_an_adapter_flow_does_not_know() {
 
     assert!(error.contains(&file.display().to_string()), "{error}");
     assert!(
-        error.ends_with(":4: unknown variant, expected `claude-code` or `codex`"),
+        error.ends_with(":4: unknown variant, expected one of `claude-code`, `codex`, `agy`"),
         "{error}"
     );
 }
