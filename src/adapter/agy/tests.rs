@@ -30,6 +30,34 @@ fn transcript(name: &str) -> impl Fn(&Path, &LineMatch) -> Option<String> {
     move |_, matches| tail::last_line(Path::new(&file), matches, tail::CHUNK).unwrap()
 }
 
+/// A reader of a transcript with these lines.
+fn lines(text: String) -> impl Fn(&Path, &LineMatch) -> Option<String> {
+    move |_, matches| {
+        text.lines()
+            .rev()
+            .find(|line| matches(line))
+            .map(str::to_string)
+    }
+}
+
+/// The recorded transcript `name` with `line` after it.
+fn transcript_then(name: &str, line: &Value) -> String {
+    let text = std::fs::read_to_string(fixture_path(&format!("{name}.jsonl"))).unwrap();
+    format!("{}\n{line}\n", text.trim_end())
+}
+
+fn idle(note: &str) -> EventKind {
+    EventKind::Idle {
+        note: note.to_string(),
+    }
+}
+
+fn answer_of(text: &str) -> EventKind {
+    EventKind::Answer {
+        text: text.to_string(),
+    }
+}
+
 /// A reader of a transcript that cannot be read.
 fn unreadable(_: &Path, _: &LineMatch) -> Option<String> {
     None
@@ -412,4 +440,230 @@ fn the_write_tools_report_the_file_they_edited() {
         after_session(2, vec![]),
         "nothing is written yet"
     );
+}
+
+#[test]
+fn a_stop_reads_its_answer_from_the_transcript_and_ends_the_turn() {
+    let payload = fixture("stop");
+    let reader = transcript("transcript_answer");
+
+    assert_eq!(
+        translate(&payload, &phases(), &reader),
+        after_session(6, vec![answer_of("A"), idle("A")])
+    );
+    assert_eq!(turn(&payload, &reader), Some(Turn::Ended));
+}
+
+#[test]
+fn a_stop_reads_the_transcript_its_payload_names() {
+    let payload = fixture("stop");
+    let asked = std::cell::RefCell::new(Vec::new());
+    let reader = |file: &Path, _: &LineMatch| {
+        asked.borrow_mut().push(file.to_path_buf());
+        None
+    };
+
+    translate(&payload, &phases(), &reader);
+
+    assert_eq!(
+        asked.borrow().as_slice(),
+        [Path::new(payload["transcriptPath"].as_str().unwrap())]
+    );
+}
+
+#[test]
+fn an_answer_that_asks_waits_for_the_person() {
+    let asks =
+        serde_json::json!({ "type": "PLANNER_RESPONSE", "content": "Done.\n\nShall I go on?\n" });
+    let reader = lines(transcript_then("transcript_answer", &asks));
+
+    assert_eq!(
+        translate(&fixture("stop"), &phases(), &reader),
+        after_session(
+            6,
+            vec![
+                answer_of("Done.\n\nShall I go on?"),
+                EventKind::waiting("Shall I go on?")
+            ]
+        )
+    );
+}
+
+#[test]
+fn a_stop_a_hook_continued_ends_its_turn_like_any_other() {
+    let payload = fixture("stop_continued");
+    let reader = transcript("transcript_answer");
+
+    assert_eq!(
+        translate(&payload, &phases(), &reader),
+        after_session(1, vec![answer_of("A"), idle("A")])
+    );
+    assert_eq!(turn(&payload, &reader), Some(Turn::Ended));
+}
+
+#[test]
+fn a_busy_stop_with_a_subagent_out_is_delegated_and_ends_no_turn() {
+    let payload = fixture("stop_subagent_out");
+    let reader = transcript("transcript_subagent_out");
+
+    assert_eq!(
+        translate(&payload, &phases(), &reader),
+        after_session(
+            2,
+            vec![
+                answer_of("I am waiting for the subagent to read `a.txt` and report its contents."),
+                EventKind::Delegated {
+                    description: "File Reader".to_string()
+                }
+            ]
+        )
+    );
+    assert_eq!(turn(&payload, &reader), None);
+}
+
+#[test]
+fn a_busy_stop_that_asks_the_person_waits_and_ends_the_turn() {
+    let payload = fixture("stop_subagent_out");
+    let asks = serde_json::json!({ "type": "PLANNER_RESPONSE", "content": "Which file next?" });
+    let reader = lines(transcript_then("transcript_subagent_out", &asks));
+
+    assert_eq!(
+        translate(&payload, &phases(), &reader),
+        after_session(
+            2,
+            vec![
+                answer_of("Which file next?"),
+                EventKind::waiting("Which file next?")
+            ]
+        )
+    );
+    assert_eq!(turn(&payload, &reader), Some(Turn::Ended));
+}
+
+#[test]
+fn a_stop_after_the_subagent_reported_ends_the_turn() {
+    let reader = transcript("transcript_subagent_back");
+    let recorded = fixture("stop_subagent_back");
+    let mut busy = recorded.clone();
+    busy["fullyIdle"] = false.into();
+
+    for payload in [recorded, busy] {
+        assert_eq!(
+            translate(&payload, &phases(), &reader),
+            after_session(2, vec![answer_of("FINISHED"), idle("FINISHED")]),
+            "fullyIdle {}",
+            payload["fullyIdle"]
+        );
+        assert_eq!(turn(&payload, &reader), Some(Turn::Ended));
+    }
+}
+
+#[test]
+fn a_busy_stop_with_only_a_background_command_ends_the_turn() {
+    let payload = fixture("stop_background");
+    let reader = transcript("transcript_background");
+
+    assert_eq!(payload["fullyIdle"], false);
+    assert_eq!(
+        translate(&payload, &phases(), &reader),
+        after_session(5, vec![answer_of("STARTED"), idle("STARTED")])
+    );
+    assert_eq!(turn(&payload, &reader), Some(Turn::Ended));
+
+    let after = fixture("stop_after_background");
+    let reader = transcript("transcript_after_background");
+    let said = "The background command `sleep 45` (`task-2`) finished after 45s with exit code 0.";
+    assert_eq!(translate(&after, &phases(), &reader)[1], answer_of(said));
+    assert_eq!(turn(&after, &reader), Some(Turn::Ended));
+}
+
+#[test]
+fn a_notice_of_the_system_itself_is_no_subagents_message() {
+    let notice = serde_json::json!({
+        "type": "SYSTEM_MESSAGE",
+        "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-15T23:11:30Z sender=system \
+    priority=MESSAGE_PRIORITY_HIGH content=context was compacted\n</SYSTEM_MESSAGE>",
+    });
+    let payload = fixture("stop_subagent_out");
+    let reader = lines(transcript_then("transcript_subagent_out", &notice));
+
+    assert_eq!(turn(&payload, &reader), None, "the subagent is still out");
+}
+
+#[test]
+fn a_stop_that_ended_on_an_error_blocks_on_it_and_ends_the_turn() {
+    let payload = fixture("stop_error");
+    let blocked = EventKind::Blocked {
+        reason: "turn failed: RESOURCE_EXHAUSTED: quota exceeded for model gemini-4-hydrogen-low"
+            .to_string(),
+    };
+
+    assert_eq!(
+        translate(&payload, &phases(), &transcript("transcript_answer")),
+        after_session(6, vec![answer_of("A"), blocked.clone()])
+    );
+    assert_eq!(
+        translate(&payload, &phases(), &unreadable),
+        after_session(6, vec![blocked])
+    );
+    assert_eq!(turn(&payload, &unreadable), Some(Turn::Ended));
+
+    let mut busy = fixture("stop_subagent_out");
+    busy["terminationReason"] = "ERROR".into();
+    let reader = transcript("transcript_subagent_out");
+    assert_eq!(
+        translate(&busy, &phases(), &reader).pop(),
+        Some(EventKind::Blocked {
+            reason: "turn failed: unknown".to_string()
+        }),
+        "no error text, a subagent out"
+    );
+    assert_eq!(turn(&busy, &reader), Some(Turn::Ended));
+}
+
+#[test]
+fn a_stop_whose_transcript_cannot_be_read_ends_the_turn_without_an_answer() {
+    for name in ["stop", "stop_subagent_out", "stop_background"] {
+        let payload = fixture(name);
+
+        let kinds = translate(&payload, &phases(), &unreadable);
+
+        assert_eq!(kinds[1..], [idle("turn ended")], "{name}");
+        assert_eq!(turn(&payload, &unreadable), Some(Turn::Ended), "{name}");
+    }
+    let garbage = lines("not json\n{\"type\":\"PLANNER_RESPONSE\"}\n".to_string());
+    assert_eq!(
+        translate(&fixture("stop"), &phases(), &garbage)[1..],
+        [idle("turn ended")]
+    );
+}
+
+#[test]
+fn a_prompt_with_no_response_yet_is_no_answer() {
+    let kinds = translate(&fixture("stop"), &phases(), &transcript("transcript_typed"));
+
+    assert_eq!(kinds[1..], [idle("turn ended")]);
+}
+
+#[test]
+fn only_the_models_first_step_begins_a_turn() {
+    let reader = transcript("transcript_typed");
+
+    assert_eq!(turn(&fixture("pre_invocation"), &reader), Some(Turn::Began));
+    assert_eq!(
+        turn(&fixture("pre_invocation_wake"), &reader),
+        Some(Turn::Began)
+    );
+    for name in [
+        "pre_invocation_next",
+        "pre_invocation_continued",
+        "post_invocation",
+        "session_start",
+        "pre_run_command",
+        "post_run_command",
+        "subagent_pre_invocation",
+        "subagent_stop",
+    ] {
+        assert_eq!(turn(&fixture(name), &reader), None, "{name}");
+    }
 }

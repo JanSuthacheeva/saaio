@@ -79,6 +79,11 @@ fn delegated_stop(payload: &Value, answer: &str, last_line: &LineReader) -> Opti
 fn failure(payload: &Value) -> Option<String>;        // "turn failed: <error>" for ERROR
 ```
 
+Added while building, all private: `begins_turn` (PreInvocation with `invocationNum` 0),
+`delegated` (what `turn` and `stop` share: a Stop that did not fail and is delegated),
+`last_step`, `step_of`, `prompt_or_response`, `subagent_call_or_message`, `subagent_call`,
+`message_sender` (the transcript reads).
+
 ### `src/adapter.rs` (modified)
 
 ```rust
@@ -277,7 +282,7 @@ Stop, a turn's start typed, a busy Stop not delegated.
       `session`, `before_tool`, `command`, `asks`, with unit tests on the fixtures
 - [x] Add `agy::translate` for PreInvocation, PreToolUse and PostToolUse (`prompted`,
       `read_skill_phase`, `question`, `subagent`), with a test per table row
-- [ ] Add `agy::stop`, `answer`, `delegated_stop`, `failure` and `agy::turn`, with tests for a
+- [x] Add `agy::stop`, `answer`, `delegated_stop`, `failure` and `agy::turn`, with tests for a
       plain Stop, a continued Stop, a busy Stop with a subagent out, with a subagent back, with a
       background command, an ERROR Stop and an unreadable transcript
 - [ ] Add `Reply`, `Output`, `Adapter::output`, `Adapter::takes_instructions`, `agy::takes_instructions`

@@ -273,11 +273,11 @@ impl Adapter {
     /// Where a hook event leaves the session's turn, so the server types only into an idle
     /// session; None for an event that is neither. `last_line` reads the last line that matches
     /// in a file the payload names, for a harness whose payload does not say it all.
-    pub fn turn(self, payload: &Value, _last_line: &LineReader) -> Option<Turn> {
+    pub fn turn(self, payload: &Value, last_line: &LineReader) -> Option<Turn> {
         match self {
             Adapter::ClaudeCode => claude_code::turn(payload),
             Adapter::Codex => codex::turn(payload),
-            Adapter::Agy => None,
+            Adapter::Agy => agy::turn(payload, last_line),
         }
     }
 

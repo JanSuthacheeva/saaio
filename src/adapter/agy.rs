@@ -4,8 +4,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::adapter::answer::turn_end;
 use crate::adapter::calls::created_merge_request;
-use crate::adapter::{LineReader, cut, typed_skill};
+use crate::adapter::{LineReader, Turn, cut, typed_skill};
 use crate::event::{Choice, EventKind, Question};
 use crate::id::SessionId;
 use crate::workflow::{Phase, Workflow};
@@ -69,9 +70,25 @@ pub fn translate(payload: &Value, workflow: &Workflow, last_line: &LineReader) -
                 });
             }
         }
+        "Stop" => kinds.extend(stop(payload, last_line)),
         _ => {}
     }
     kinds
+}
+
+/// The model's first step begins a turn, a Stop ends it unless a subagent it waits for is still
+/// out (agy wakes the conversation with its message, and a second Stop follows); a subagent's are
+/// not the session's.
+pub fn turn(payload: &Value, last_line: &LineReader) -> Option<Turn> {
+    if of_subagent(payload) {
+        return None;
+    }
+    match event(payload) {
+        "PreInvocation" if begins_turn(payload) => Some(Turn::Began),
+        "Stop" if delegated(payload, last_line).is_some() => None,
+        "Stop" => Some(Turn::Ended),
+        _ => None,
+    }
 }
 
 /// The payload is the hook before a tool call, a subagent's included: its tools wait like the
@@ -137,6 +154,99 @@ fn last_step(
     let file = payload["transcriptPath"].as_str()?;
     let line = last_line(Path::new(file), matches)?;
     serde_json::from_str(&line).ok()
+}
+
+/// A Stop's events: its answer, then that the turn failed, is delegated to a subagent still out,
+/// or ended.
+fn stop(payload: &Value, last_line: &LineReader) -> Vec<EventKind> {
+    let answer = answer(payload, last_line).unwrap_or_default();
+    let mut kinds = Vec::new();
+    if !answer.is_empty() {
+        kinds.push(EventKind::Answer {
+            text: answer.clone(),
+        });
+    }
+    kinds.push(if let Some(reason) = failure(payload) {
+        EventKind::Blocked { reason }
+    } else if let Some(role) = delegated_stop(payload, &answer, last_line) {
+        EventKind::Delegated {
+            description: cut(&role),
+        }
+    } else {
+        turn_end(&answer)
+    });
+    kinds
+}
+
+/// The subagent a Stop leaves the turn with, when it did not fail.
+fn delegated(payload: &Value, last_line: &LineReader) -> Option<String> {
+    if failure(payload).is_some() || payload["fullyIdle"] != Value::Bool(false) {
+        return None;
+    }
+    let answer = answer(payload, last_line).unwrap_or_default();
+    delegated_stop(payload, &answer, last_line)
+}
+
+/// The turn's closing message, which agy's Stop does not carry: the content of the transcript's
+/// last prompt or response when it is a response that says something. None for a transcript
+/// that cannot be read.
+fn answer(payload: &Value, last_line: &LineReader) -> Option<String> {
+    let step = last_step(payload, last_line, &prompt_or_response)?;
+    let content = step["content"].as_str()?.trim();
+    (step["type"] == RESPONSE && !content.is_empty()).then(|| content.to_string())
+}
+
+/// The role of the subagent a busy Stop (`fullyIdle` false) waits for, unless its answer asks
+/// the person something: the transcript's last subagent call or message to the conversation is
+/// the call. A background command leaves a Stop busy too, with no subagent out.
+fn delegated_stop(payload: &Value, answer: &str, last_line: &LineReader) -> Option<String> {
+    if payload["fullyIdle"] != Value::Bool(false)
+        || matches!(turn_end(answer), EventKind::Waiting { .. })
+    {
+        return None;
+    }
+    let step = last_step(payload, last_line, &subagent_call_or_message)?;
+    subagent_call(&step).map(subagent)
+}
+
+/// A transcript step's type for what agy tells the conversation.
+const NOTICE: &str = "SYSTEM_MESSAGE";
+
+/// True for a transcript line that calls a subagent, or brings a message that is not the
+/// system's own.
+fn subagent_call_or_message(line: &str) -> bool {
+    step_of(line, &[RESPONSE, NOTICE])
+        .is_some_and(|step| subagent_call(&step).is_some() || message_sender(&step).is_some())
+}
+
+/// The arguments of a response's invoke_subagent call.
+fn subagent_call(step: &Value) -> Option<&Value> {
+    let calls = step["tool_calls"].as_array()?;
+    let call = calls.iter().find(|call| call["name"] == SUBAGENT)?;
+    (step["type"] == RESPONSE).then_some(&call["args"])
+}
+
+/// Who sent the message a system step brings ("[Message] timestamp=.. sender=<who> .."), when
+/// it is not the system itself.
+fn message_sender(step: &Value) -> Option<&str> {
+    if step["type"] != NOTICE {
+        return None;
+    }
+    let (_, message) = step["content"].as_str()?.split_once("[Message] ")?;
+    let (_, sender) = message.split_once("sender=")?;
+    let sender = sender.split_whitespace().next()?;
+    (sender != "system").then_some(sender)
+}
+
+/// What a Stop failed on, when its turn ended on an error: "turn failed: <error>", "unknown"
+/// without one, cut to REPORT_TEXT_LIMIT.
+fn failure(payload: &Value) -> Option<String> {
+    if payload["terminationReason"] != "ERROR" {
+        return None;
+    }
+    let error = payload["error"].as_str().unwrap_or("").trim();
+    let error = if error.is_empty() { "unknown" } else { error };
+    Some(cut(&format!("turn failed: {error}")))
 }
 
 /// The phase a read_file call starts: its Path is a phase skill's SKILL.md.
