@@ -151,8 +151,8 @@ pub fn run(args: &Args, ctx: &Context) -> Result<Document, Failure> {
     ))
 }
 
-/// Fails before anything is created when the repo has hooks, or the agent is Codex, and the person
-/// has not trusted it yet.
+/// Fails before anything is created when the repo has hooks, or the agent is Codex or agy, and the
+/// person has not trusted it yet.
 fn refuse_untrusted(
     trust: &Trust,
     repo: &Path,
@@ -160,13 +160,13 @@ fn refuse_untrusted(
     agent: &str,
 ) -> Result<(), Failure> {
     let hooks = hooks::present(repo);
-    let codex = config
+    let harness = config
         .agent(Some(agent))
-        .is_some_and(|(_, agent)| agent.adapter == Some(Adapter::Codex));
-    if (hooks.is_empty() && !codex) || trust.covers(repo) {
+        .and_then(|(_, agent)| agent.adapter?.trusts_worktrees());
+    if (hooks.is_empty() && harness.is_none()) || trust.covers(repo) {
         return Ok(());
     }
-    Err(output::trust::untrusted(repo, &hooks, codex))
+    Err(output::trust::untrusted(repo, &hooks, harness))
 }
 
 /// The kind's skill when the agent is Claude Code, its first prompt would call the skill, and it

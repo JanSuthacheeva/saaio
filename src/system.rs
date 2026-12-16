@@ -1,4 +1,4 @@
-//! `System`: the OS and the versions of claude, codex, gh and glab, probed with a deadline
+//! `System`: the OS and the versions of claude, codex, agy, gh and glab, probed with a deadline
 
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, ErrorKind};
@@ -12,7 +12,7 @@ use semver::Version;
 use crate::threads;
 
 /// The tools whose versions a report names.
-pub const TOOLS: [&str; 4] = ["claude", "codex", "gh", "glab"];
+pub const TOOLS: [&str; 5] = ["claude", "codex", "agy", "gh", "glab"];
 /// How long a tool gets to print its version.
 const DEADLINE: Duration = Duration::from_secs(1);
 
@@ -69,7 +69,7 @@ impl System {
         }
     }
 
-    /// `Darwin 25.6.0 arm64, claude 2.1.302 (Claude Code), codex 0.163.0, gh 2.73.0 (2025-05-19), glab missing`.
+    /// `Darwin 25.6.0 arm64, claude 2.1.302 (Claude Code), codex 0.163.0, agy 1.5.31, gh 2.73.0 (2025-05-19), glab missing`.
     pub fn summary(&self) -> String {
         let os = self.os.as_deref().unwrap_or("an unknown OS").to_string();
         let tools = self

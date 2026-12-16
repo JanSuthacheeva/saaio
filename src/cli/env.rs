@@ -43,7 +43,7 @@ pub struct Env {
     pub saaio_releases_url: Option<String>,
     /// stdin and stdout are both terminals.
     pub terminal: bool,
-    /// $CLAUDECODE or $CODEX_THREAD_ID is set: an agent's shell tool runs flow.
+    /// $CLAUDECODE, $CODEX_THREAD_ID or $ANTIGRAVITY_AGENT is set: an agent's shell tool runs flow.
     pub agent_shell: bool,
     /// $SSH_CONNECTION or $SSH_TTY is set.
     pub ssh: bool,

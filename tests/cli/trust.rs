@@ -71,6 +71,24 @@ fn revokes_the_trust_so_start_asks_again() {
 }
 
 #[test]
+fn start_refuses_agy_in_a_repository_not_trusted_yet_and_starts_it_after() {
+    let lab = Lab::new();
+    let start = || lab.start(&["SHOP-217 add CSV export", "--agent", "agy"]);
+
+    let refused = start();
+
+    assert_eq!(refused.status.code(), Some(1));
+    let text = stdout(&refused);
+    assert!(
+        text.contains("is not trusted: agy would trust its worktrees"),
+        "{text}"
+    );
+    assert!(text.contains("\nrefusal: untrusted\n"), "{text}");
+    lab.trust();
+    assert!(start().status.success());
+}
+
+#[test]
 fn revokes_the_trust_of_a_folder_that_is_gone() {
     let lab = Lab::new();
     let other = lab.home.join("other");

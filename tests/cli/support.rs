@@ -228,6 +228,7 @@ impl Terminal {
         }
         command.env_remove("CLAUDECODE");
         command.env_remove("CODEX_THREAD_ID");
+        command.env_remove("ANTIGRAVITY_AGENT");
         command.env("TERM", "xterm-256color");
         for (key, value) in env {
             command.env(key, value);

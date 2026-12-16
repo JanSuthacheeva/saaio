@@ -52,6 +52,7 @@ fn bare_saaio_in_an_agents_or_a_flows_terminal_prints_the_overview() {
         "SAAIO_MASTER",
         "CLAUDECODE",
         "CODEX_THREAD_ID",
+        "ANTIGRAVITY_AGENT",
     ] {
         let mut terminal = Terminal::open(home.path(), home.path(), &[], &[(marker, "1")]);
 
@@ -94,6 +95,7 @@ fn bare_stop_in_a_terminal_never_opens_the_ui() {
         Some("SAAIO_MASTER"),
         Some("CLAUDECODE"),
         Some("CODEX_THREAD_ID"),
+        Some("ANTIGRAVITY_AGENT"),
     ] {
         let env = marker.map(|name| vec![(name, "1")]).unwrap_or_default();
         let mut terminal = Terminal::open(home.path(), home.path(), &["--stop"], &env);

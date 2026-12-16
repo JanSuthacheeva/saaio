@@ -109,6 +109,8 @@ program starts. `PaneState.rested`: the program reported itself at rest since it
 /// Whether the pane's harness is past its start: agy once it reported itself at rest, or, when it
 /// reported nothing at all, once open for `timing.quiet`; every other harness always.
 fn past_start(&self, key: &PaneKey, now: Instant) -> bool;
+/// The decision behind it (pure).
+fn at_prompt(rested: bool, reports: bool, opened_at: Option<Instant>, now: Instant, wait: Duration) -> bool;
 ```
 
 `deliver_news` and `type_lines` both ask it. `blocked_at_start` skips a report `holds_start`
@@ -156,12 +158,12 @@ refuses, before and after, so the trust dialog that follows it still counts.
 
 ## Tasks
 
-- [ ] Add the plugin files, `agy::plugin`, `agy::pane_env`, `agy::trusted_folder` and `transcript::agy_kept` with unit tests, the plugin's line run by `sh` in every guard case included
-- [ ] Add `Homes` and the `Adapter` methods (`files`, `pane_env`, `conversation`, `trusts_worktrees`, `holds_start`, `reports_prompt`), the agy arms of `wiring`, `plain_wiring` and `wire_master`, and `Env::gemini_home`, wired through `ServerPaths`, with unit tests
-- [ ] Add the built-in agy agent, its example and `config-v5.toml`, and `pane_env` in `worker_spec` and `MasterRecord::spec`, with argv and environment tests for a worker, a plain session, a resume and the master
-- [ ] Ensure `Adapter::files` in `open_pane`, with server tests: written before the program starts, an edited file kept, a failed write blocks the flow (and fails the master's pane) with the reason
-- [ ] Ignore agy's sign-in report in `blocked_at_start`, with tests that the trust dialog after it still waits and a lasting sign-in ends as a stalled start
-- [ ] Hold news and typed lines with `past_start` and `PaneState.rested`, with server tests for an agy pane before and after its idle report and one that reports nothing
-- [ ] Refuse an untrusted repository for agy in `saaio start`, count `ANTIGRAVITY_AGENT` as an agent's shell and add agy to `TOOLS`, with CLI tests
+- [x] Add the plugin files, `agy::plugin`, `agy::pane_env`, `agy::trusted_folder` and `transcript::agy_kept` with unit tests, the plugin's line run by `sh` in every guard case included
+- [x] Add `Homes` and the `Adapter` methods (`files`, `pane_env`, `conversation`, `trusts_worktrees`, `holds_start`, `reports_prompt`), the agy arms of `wiring`, `plain_wiring` and `wire_master`, and `Env::gemini_home`, wired through `ServerPaths`, with unit tests
+- [x] Add the built-in agy agent, its example and `config-v5.toml`, and `pane_env` in `worker_spec` and `MasterRecord::spec`, with argv and environment tests for a worker, a plain session, a resume and the master
+- [x] Ensure `Adapter::files` in `open_pane`, with server tests: written before the program starts, an edited file kept, a failed write blocks the flow (and fails the master's pane) with the reason
+- [x] Ignore agy's sign-in report in `blocked_at_start`, with tests that the trust dialog after it still waits and a lasting sign-in ends as a stalled start
+- [x] Hold news and typed lines with `past_start` and `PaneState.rested`, with server tests for an agy pane before and after its idle report and one that reports nothing
+- [x] Refuse an untrusted repository for agy in `saaio start`, count `ANTIGRAVITY_AGENT` as an agent's shell and add agy to `TOOLS`, with CLI tests
 - [ ] Update docs/*.md, README.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
 - [ ] End-to-end check with real agy in scratch folders and a scratch store: a worker with a tool call and a queued master message, a server restart that resumes it with news waiting, a plain session, the master; the real `~/.gemini/config` unchanged
