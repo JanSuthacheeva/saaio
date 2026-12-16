@@ -602,17 +602,18 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         );
         assert_eq!(worker.len(), 2);
         assert_eq!(Adapter::Agy.plain_wiring(exe, Some(folder)), worker);
-        assert!(Adapter::Agy.wiring(exe, None, None).is_empty());
-        assert!(Adapter::Agy.plain_wiring(exe, None).is_empty());
-        assert!(Adapter::Agy.resume_wiring(Some(&current)).is_empty());
-        assert!(Adapter::Agy.instruct("be brief").is_empty());
-        assert!(Adapter::Agy.waiter_env().is_empty());
+        let none = Vec::<String>::new();
+        assert_eq!(Adapter::Agy.wiring(exe, None, None), none);
+        assert_eq!(Adapter::Agy.plain_wiring(exe, None), none);
+        assert_eq!(Adapter::Agy.resume_wiring(Some(&current)), none);
+        assert_eq!(Adapter::Agy.instruct("be brief"), none);
+        assert_eq!(Adapter::Agy.waiter_env(), vec![]);
         assert_eq!(
             Adapter::Agy.pane_env(exe),
             [("SAAIO_EXE", "/bin/saaio"), ("ANTIGRAVITY_AGENT", "")]
                 .map(|(name, value)| (name.to_string(), value.to_string()))
         );
-        assert!(Adapter::Codex.pane_env(exe).is_empty());
+        assert_eq!(Adapter::Codex.pane_env(exe), vec![]);
         assert!(!Adapter::Agy.wakes_itself());
         assert_eq!(
             Adapter::Agy.turn_error(Path::new("/nowhere"), |_, _| Some("x".to_string())),
