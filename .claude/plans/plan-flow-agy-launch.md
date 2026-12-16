@@ -156,6 +156,18 @@ refuses, before and after, so the trust dialog that follows it still counts.
 6. A resumed agy session keeps its first launch's instructions; documented as a gap.
 7. Files under `~/.gemini/config/plugins/saaio` are 0600 in a 0700 folder.
 
+## Changed while building
+
+- The tasks were committed in slices that leave no unused code: plugin with its write, launch
+  arguments, start reports with the hold, trust with the probe.
+- `master.md` names `--agent agy` (the text before it is `master-v15.md`).
+- Found by the end-to-end run: the emulator keeps a tab as `\t` in its cell, agy draws with tabs,
+  and the UI wrote it to the real terminal (a panic in a debug build). `Terminal::row` gives a
+  blank instead.
+- End-to-end, agy 1.5.32: the plugin ran from each scratch folder's `.agents/plugins`, since a
+  scratch home has no sign-in; the global folder was shown to be written and, before, to load.
+  Not shown together: hooks running from the global folder.
+
 ## Tasks
 
 - [x] Add the plugin files, `agy::plugin`, `agy::pane_env`, `agy::trusted_folder` and `transcript::agy_kept` with unit tests, the plugin's line run by `sh` in every guard case included
@@ -166,4 +178,4 @@ refuses, before and after, so the trust dialog that follows it still counts.
 - [x] Hold news and typed lines with `past_start` and `PaneState.rested`, with server tests for an agy pane before and after its idle report and one that reports nothing
 - [x] Refuse an untrusted repository for agy in `saaio start`, count `ANTIGRAVITY_AGENT` as an agent's shell and add agy to `TOOLS`, with CLI tests
 - [x] Update docs/*.md, README.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
-- [ ] End-to-end check with real agy in scratch folders and a scratch store: a worker with a tool call and a queued master message, a server restart that resumes it with news waiting, a plain session, the master; the real `~/.gemini/config` unchanged
+- [x] End-to-end check with real agy in scratch folders and a scratch store: a worker with a tool call and a queued master message, a server restart that resumes it with news waiting, a plain session, the master; the real `~/.gemini/config` unchanged
