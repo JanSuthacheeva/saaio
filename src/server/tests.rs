@@ -4,12 +4,15 @@ mod program_status;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 
+use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
 use super::*;
@@ -119,7 +122,8 @@ fn start_timed(
     let store = Store::at(dir.to_path_buf());
     let mut config = Config::default();
     config.agents = agents;
-    let handle = thread::spawn(move || {
+    threads::watch_here();
+    let handle = threads::spawn("server", move || {
         run(
             &thread_paths,
             store,
@@ -132,7 +136,8 @@ fn start_timed(
             timing,
             clock,
         )
-    });
+    })
+    .unwrap();
     wait_until("the server did not start", || {
         UnixStream::connect(&paths.socket).is_ok()
     });
@@ -1744,6 +1749,56 @@ fn random_frames_before_and_after_a_hello_never_hurt_the_server() {
     stop(&paths, handle);
 }
 
+/// Set on the test binary a_signal_ends_the_process_once_no_server_listens runs its helper in.
+const SIGNAL_HELPER: &str = "SAAIO_TEST_SIGNAL_HELPER";
+
+/// What the helper prints once its server stopped.
+const HELPER_STOPPED: &str = "the helper's server stopped";
+
+#[test]
+#[ignore = "a_signal_ends_the_process_once_no_server_listens runs it"]
+#[expect(
+    clippy::print_stdout,
+    reason = "the test that runs it reads its stdout"
+)]
+fn starts_and_stops_a_server_then_waits() {
+    if std::env::var_os(SIGNAL_HELPER).is_none() {
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    let (paths, handle) = start(dir.path());
+    stop(&paths, handle);
+    println!("{HELPER_STOPPED}");
+    thread::sleep(PATIENCE);
+}
+
+#[test]
+fn a_signal_ends_the_process_once_no_server_listens() {
+    let mut helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "server::tests::starts_and_stops_a_server_then_waits",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(SIGNAL_HELPER, "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(helper.stdout.take().unwrap()).lines();
+
+    let stopped = lines
+        .by_ref()
+        .map_while(Result::ok)
+        .any(|line| line.contains(HELPER_STOPPED));
+    assert!(stopped, "the helper never stopped its server");
+    kill_process(Pid::from_child(&helper), Signal::TERM).unwrap();
+
+    let status = helper.wait().unwrap();
+    assert_eq!(status.signal(), Some(Signal::TERM.as_raw()), "{status}");
+}
+
 #[test]
 fn takes_at_most_16_connections_at_once() {
     let dir = TempDir::new().unwrap();
@@ -1968,10 +2023,16 @@ fn stop(paths: &ServerPaths, handle: thread::JoinHandle<Result<()>>) {
     joined(handle);
 }
 
-/// Waits for the server thread to end, at most PATIENCE, and fails if it failed.
+/// Waits for the server thread to end, at most PATIENCE, and fails if it failed or left a thread
+/// of its own running.
 fn joined(handle: thread::JoinHandle<Result<()>>) {
     wait_until("the server never stopped", || handle.is_finished());
     handle.join().unwrap().unwrap();
+    assert_eq!(
+        threads::still_running_after(PATIENCE),
+        Vec::<String>::new(),
+        "threads still running after the server stopped"
+    );
 }
 
 #[test]

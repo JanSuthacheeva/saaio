@@ -2,15 +2,17 @@
 
 use std::fs;
 use std::io::{self, ErrorKind, Read};
+use std::net::Shutdown;
 use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::mpsc::Sender;
-use std::thread;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use rustix::event::{self, PollFd, PollFlags, Timespec};
 use rustix::io::Errno;
 
 use super::master::Start;
@@ -417,39 +419,96 @@ pub(super) fn bind(socket: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
-/// Accepts connections on the "accept" thread; after an error it rests, so running out of files
-/// or memory never spins, and logs the first of a run of them.
+/// The "accept" thread; dropped, it stops accepting and waits for the thread to end.
+pub(super) struct Acceptor {
+    stop: UnixStream,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Acceptor {
+    fn drop(&mut self) {
+        let _ = self.stop.shutdown(Shutdown::Both);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Accepts connections on the "accept" thread until the Acceptor is dropped.
 pub(super) fn accept_in_background(
     listener: UnixListener,
     events: Sender<Event>,
     clock: fn() -> u64,
-) -> Result<()> {
-    threads::spawn("accept", move || {
-        let mut failing = false;
-        for stream in listener.incoming() {
-            match stream {
-                Ok(stream) => {
-                    failing = false;
-                    if events.send(Event::Accepted(stream)).is_err() {
-                        break;
-                    }
+) -> Result<Acceptor> {
+    listener
+        .set_nonblocking(true)
+        .context("could not make the server's socket non-blocking")?;
+    let (stop, stopped) =
+        UnixStream::pair().context("could not open the pair that stops accepting")?;
+    let thread = threads::spawn("accept", move || {
+        accept(&listener, &stopped, &events, clock);
+    })
+    .context("could not start the thread that accepts connections")?;
+    Ok(Acceptor {
+        stop,
+        thread: Some(thread),
+    })
+}
+
+/// Hands each connection to `events` until `stopped` reads or the server is gone; after an error
+/// it rests, so running out of files or memory never spins, and logs the first of a run of them.
+fn accept(
+    listener: &UnixListener,
+    stopped: &UnixStream,
+    events: &Sender<Event>,
+    clock: fn() -> u64,
+) {
+    let mut failing = false;
+    loop {
+        let mut fds = [
+            PollFd::new(listener, PollFlags::IN),
+            PollFd::new(stopped, PollFlags::IN),
+        ];
+        let polled = event::poll(&mut fds, None);
+        if !fds[1].revents().is_empty() {
+            return;
+        }
+        // A listener that does not block hands out connections that do not either, on macOS.
+        let accepted = polled.map_err(io::Error::from).and_then(|_| {
+            let (stream, _) = listener.accept()?;
+            stream.set_nonblocking(false)?;
+            Ok(stream)
+        });
+        match accepted {
+            Ok(stream) => {
+                failing = false;
+                if events.send(Event::Accepted(stream)).is_err() {
+                    return;
                 }
-                Err(error) => {
-                    let Some(pause) = accept_pause(&error) else {
-                        continue;
-                    };
-                    if !failing {
-                        let line = format!("could not accept a connection: {error}; tries again");
-                        server_log::write(clock(), &line);
-                        failing = true;
-                    }
-                    thread::sleep(pause);
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => {
+                let Some(pause) = accept_pause(&error) else {
+                    continue;
+                };
+                if !failing {
+                    let line = format!("could not accept a connection: {error}; tries again");
+                    server_log::write(clock(), &line);
+                    failing = true;
+                }
+                if stopped_within(stopped, pause) {
+                    return;
                 }
             }
         }
-    })
-    .map(drop)
-    .context("could not start the thread that accepts connections")
+    }
+}
+
+/// Whether `stopped` reads within `pause`.
+fn stopped_within(stopped: &UnixStream, pause: Duration) -> bool {
+    let timeout = Timespec::try_from(pause).expect("a pause of milliseconds fits a timespec");
+    let mut fds = [PollFd::new(stopped, PollFlags::IN)];
+    matches!(event::poll(&mut fds, Some(&timeout)), Ok(1..))
 }
 
 /// How long accept rests after `error`: not at all after a client that gave up or a signal

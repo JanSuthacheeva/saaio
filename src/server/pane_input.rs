@@ -2,11 +2,18 @@
 //! never waits on a program that stopped reading its input
 
 use std::io::{self, Write};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::os::fd::RawFd;
+use std::os::unix::thread::JoinHandleExt;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, OnceLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::sys::pthread::pthread_kill;
+use nix::sys::signal::Signal;
 
 use crate::proto::PaneKey;
 use crate::threads;
@@ -14,29 +21,72 @@ use crate::threads;
 /// Past this many bytes queued for one pane, more input is refused: its program stopped reading.
 const MAX_QUEUED: usize = 16 << 20;
 
+/// How long `abandon` interrupts a writer before it leaves it be.
+const ABANDON_LIMIT: Duration = Duration::from_secs(1);
+
+/// The signal that interrupts a writer; its handler does nothing.
+const INTERRUPT: Signal = Signal::SIGURG;
+
 #[derive(Debug)]
 pub(super) struct PaneInput {
     bytes: Sender<Vec<u8>>,
     /// Bytes sent to the writer and not yet written.
     queued: Arc<AtomicUsize>,
+    /// Set once the pane's process exited: what is still queued is dropped.
+    abandoned: Arc<AtomicBool>,
+    writer: JoinHandle<()>,
 }
 
 impl PaneInput {
     /// Starts the "pane <key> input" thread on `writer`; a write that fails ends it. Dropped, the
     /// PaneInput lets the thread write what is queued, then drop the writer.
     pub(super) fn start(key: &PaneKey, mut writer: Box<dyn Write + Send>) -> io::Result<PaneInput> {
+        interruptible()?;
         let (bytes, queue) = mpsc::channel::<Vec<u8>>();
         let queued = Arc::new(AtomicUsize::new(0));
         let written = Arc::clone(&queued);
-        threads::spawn(format!("pane {key} input"), move || {
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let gone = Arc::clone(&abandoned);
+        let writer = threads::spawn(format!("pane {key} input"), move || {
             for chunk in queue {
-                if writer.write_all(&chunk).is_err() {
+                if gone.load(Ordering::SeqCst) || writer.write_all(&chunk).is_err() {
                     return;
                 }
                 written.fetch_sub(chunk.len(), Ordering::Relaxed);
             }
         })?;
-        Ok(PaneInput { bytes, queued })
+        Ok(PaneInput {
+            bytes,
+            queued,
+            abandoned,
+            writer,
+        })
+    }
+
+    /// Drops what is still queued once the pane's process exited, and ends the writer: on Linux
+    /// a write that waits for room in a pseudo-terminal nobody reads any more is never woken, so
+    /// `master` is made non-blocking and the writer interrupted until its write gives up.
+    pub(super) fn abandon(self, master: RawFd) {
+        let PaneInput {
+            bytes,
+            abandoned,
+            writer,
+            ..
+        } = self;
+        abandoned.store(true, Ordering::SeqCst);
+        drop(bytes);
+        if let Ok(flags) = fcntl(master, FcntlArg::F_GETFL) {
+            let flags = OFlag::from_bits_truncate(flags) | OFlag::O_NONBLOCK;
+            let _ = fcntl(master, FcntlArg::F_SETFL(flags));
+        }
+        let deadline = Instant::now() + ABANDON_LIMIT;
+        while !writer.is_finished() && Instant::now() < deadline {
+            let _ = pthread_kill(writer.as_pthread_t(), INTERRUPT);
+            thread::sleep(Duration::from_millis(1));
+        }
+        if writer.is_finished() {
+            let _ = writer.join();
+        }
     }
 
     /// Queues `bytes`; Err when the thread ended or more than MAX_QUEUED bytes would wait.
@@ -50,6 +100,20 @@ impl PaneInput {
             .send(bytes.to_vec())
             .map_err(|_| anyhow!("it takes no more input"))
     }
+}
+
+/// Gives INTERRUPT a handler that does nothing, once: an ignored signal would not interrupt a
+/// write.
+fn interruptible() -> io::Result<()> {
+    static HANDLER: OnceLock<Result<(), String>> = OnceLock::new();
+    HANDLER
+        .get_or_init(|| {
+            signal_hook::flag::register(INTERRUPT as i32, Arc::new(AtomicBool::new(false)))
+                .map(drop)
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(io::Error::other)
 }
 
 #[cfg(test)]
