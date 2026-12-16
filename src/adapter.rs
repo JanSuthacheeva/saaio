@@ -535,15 +535,12 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         let current = semver::Version::new(1, 5, 30);
         let argv = vec!["agy".to_string(), "-i".to_string()];
 
-        assert!(
-            Adapter::Agy
-                .wiring(exe, Some(folder), Some("main"))
-                .is_empty()
-        );
-        assert!(Adapter::Agy.plain_wiring(exe, Some(folder)).is_empty());
-        assert!(Adapter::Agy.resume_wiring(Some(&current)).is_empty());
-        assert!(Adapter::Agy.instruct("be brief").is_empty());
-        assert!(Adapter::Agy.waiter_env().is_empty());
+        let none = Vec::<String>::new();
+        assert_eq!(Adapter::Agy.wiring(exe, Some(folder), Some("main")), none);
+        assert_eq!(Adapter::Agy.plain_wiring(exe, Some(folder)), none);
+        assert_eq!(Adapter::Agy.resume_wiring(Some(&current)), none);
+        assert_eq!(Adapter::Agy.instruct("be brief"), none);
+        assert_eq!(Adapter::Agy.waiter_env(), vec![]);
         for fresh in [true, false] {
             assert_eq!(
                 Adapter::Agy.wire_master(argv.clone(), exe, "md", fresh, Some(&current)),

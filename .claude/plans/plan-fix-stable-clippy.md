@@ -116,7 +116,10 @@ edits (rustfmt breaks it over four). No production code changes.
   and passes after); on the pinned toolchain `cargo fmt --check`,
   `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` pass
 - [x] Name this plan in CLAUDE.md's list of plans
-- [x] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
+- [x] Merge main, which got PR #147 (a451ba1) on 2026-12-16, and rewrite the six asserts of the
+  flagged shape it added: five in `src/adapter.rs` (`agy_takes_no_arguments_until_saaio_launches_it`),
+  one in `src/adapter/agy/tests.rs`
+- [ ] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
   both jobs green, the clippy and the test step each; if the test step fails on stable, stop and
   report it as its own bug
 
