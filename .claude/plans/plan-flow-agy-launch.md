@@ -207,6 +207,10 @@ found in the production code.
   then can be lost on a very slow start. Accepted as planned: waiting longer would hold news from an
   agy that cannot report.
 
+Decided 2026-12-16 by the recommendations, as Jan asked through the master: main is merged; the
+other three need no change here. The real worker is to run before the release, and the waiting
+news of a restarted worker goes to agy-status.
+
 **Where to look**
 
 1. `src/adapter/agy/hooks.json` and `agy::plugin`, then `Server::open_pane` and `write_files`: what
