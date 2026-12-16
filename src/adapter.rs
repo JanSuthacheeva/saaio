@@ -730,7 +730,10 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
             Adapter::ClaudeCode.resume_wiring(Some(&current)),
             ["--system-prompt-snapshot", "off"]
         );
-        assert!(Adapter::Codex.resume_wiring(Some(&current)).is_empty());
+        assert_eq!(
+            Adapter::Codex.resume_wiring(Some(&current)),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

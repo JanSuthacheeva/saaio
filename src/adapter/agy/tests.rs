@@ -337,7 +337,7 @@ fn ask_question_keeps_every_question_and_leaves_a_malformed_one_out() {
     assert_eq!(questions.len(), 2);
     assert!(questions[0].multi_select);
     assert_eq!(questions[1].question, "Sure?");
-    assert!(questions[1].options.is_empty());
+    assert_eq!(questions[1].options, vec![]);
 
     payload["toolCall"]["args"] = serde_json::json!({});
     assert_eq!(

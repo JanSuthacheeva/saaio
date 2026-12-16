@@ -108,7 +108,7 @@ mod tests {
     fn finds_the_processes_below_one_at_any_depth() {
         let all = parse(TABLE);
         assert_eq!(pids(&under(&all, 200)), [300, 301, 400]);
-        assert!(under(&all, 301).is_empty());
+        assert_eq!(under(&all, 301), Vec::<&Process>::new());
     }
 
     #[test]
