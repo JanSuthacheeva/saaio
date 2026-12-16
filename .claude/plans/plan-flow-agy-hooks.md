@@ -335,6 +335,9 @@ No finding in data, security, boundaries or behaviour against the plan.
   400. Recommendation: a follow-up that moves the waits (`wait_for_services`, `wait_for_turn`,
   `heavy`, `agent_of`, `keep_turn`) into a child module; not in this branch.
 
+Decided by Jan on 2026-12-16: all five stay as they are in this branch. The first three are
+handed over to flows agy-launch and agy-status, the last is a follow-up of its own.
+
 ### Where to look
 
 1. `src/adapter/agy.rs` `stop` -> `delegated_stop` -> `subagent_call_or_message`, with `turn`:
