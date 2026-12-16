@@ -356,5 +356,5 @@ agy-launch), `strategies.rs`, `fuzzing.rs`, `.fuzz/`, the CLAUDE.md lines.
 - Probed by hand with the built binary in a scratch store: a folder as `transcriptPath`, the same
   Stop twice, nobody's SessionStart, payloads that are an array, a string, null or start with a
   BOM, a transcript whose last line is a bare string: always `{}`, exit 0, nothing recorded twice.
-- Claude Code's security review ran on `main...HEAD`: no findings. The only production change of
-  the review is none, so no fix needed a second review.
+- Claude Code's security review ran on `main...HEAD`: no findings. The review changed no
+  production code, so no fix needed a second review.
