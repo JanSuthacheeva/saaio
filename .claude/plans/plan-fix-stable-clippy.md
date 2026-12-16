@@ -119,11 +119,12 @@ edits (rustfmt breaks it over four). No production code changes.
 - [x] Merge main, which got PR #147 (a451ba1) on 2026-12-16, and rewrite the six asserts of the
   flagged shape it added: five in `src/adapter.rs` (`agy_takes_no_arguments_until_saaio_launches_it`),
   one in `src/adapter/agy/tests.rs`
-- [ ] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
+- [x] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
   both jobs green, the clippy and the test step each; if the test step fails on stable, stop and
   report it as its own bug
 
 ## Result
 
-Run 49704253740 (`workflow_dispatch` on `flow/stable-clippy` at b444b3c, 2026-12-16): clippy and
-the tests pass on the latest stable on Linux and macOS.
+`workflow_dispatch` runs on `flow/stable-clippy`, 2026-12-16, cargo 1.100.1, clippy and tests
+green on Linux and macOS in both: 49704253740 at b444b3c, and 49705868767 at 97bfb7f, after main
+with PR #147 was merged in.
