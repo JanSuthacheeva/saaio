@@ -166,7 +166,7 @@ mod tests {
                 }
             ))
         );
-        assert!(on_merge(&flows, &flows[0], "").is_empty());
-        assert!(on_merge(&flows, &flows[1], "main").is_empty());
+        assert_eq!(on_merge(&flows, &flows[0], ""), vec![]);
+        assert_eq!(on_merge(&flows, &flows[1], "main"), vec![]);
     }
 }

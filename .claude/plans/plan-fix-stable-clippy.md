@@ -83,7 +83,7 @@ already use (`Vec::<FlowId>::new()` in `src/store.rs`, `vec![]` in `src/program_
 
 `vec![]` only where the element type is inferred (stack.rs); a `Vec<String>` or `Vec<&Process>`
 compared with `vec![]` is ambiguous. One line changes in `src/adapter.rs`, which PR #147 also
-edits. No production code changes.
+edits (rustfmt breaks it over four). No production code changes.
 
 ## Also affected
 
@@ -111,7 +111,7 @@ edits. No production code changes.
 
 ## Tasks
 
-- [ ] Rewrite the eight asserts as in Fix (`cargo +1.99.1 clippy --all-targets --locked -- -D
+- [x] Rewrite the eight asserts as in Fix (`cargo +1.99.1 clippy --all-targets --locked -- -D
   warnings` fails today with `used assert! to check that a value is empty` at those eight places
   and passes after); on the pinned toolchain `cargo fmt --check`,
   `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` pass
