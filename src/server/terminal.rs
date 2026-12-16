@@ -217,7 +217,8 @@ impl Terminal {
                         | CellFlags::LEADING_WIDE_CHAR_SPACER
                         | CellFlags::HIDDEN,
                 ) {
-                    text.push(cell.c);
+                    // The emulator keeps a tab as a '\t' in the column it started in.
+                    text.push(if cell.c.is_control() { ' ' } else { cell.c });
                     if let Some(extra) = cell.zerowidth() {
                         text.extend(extra);
                     }
@@ -419,6 +420,17 @@ mod tests {
         assert_eq!(term.cursor(), Some((5, 1)));
         term.feed(b"\x1b[?25l");
         assert_eq!(term.cursor(), None);
+    }
+
+    #[test]
+    fn a_tab_is_the_blank_columns_it_moved_over() {
+        let mut term = term(20, 1);
+
+        term.feed(b"a\tb\t\tc");
+
+        let row = term.row(0, 0);
+        assert_eq!(text(&row), "a       b          c");
+        assert_eq!(row[1].text, " ", "no control character reaches the UI");
     }
 
     #[test]

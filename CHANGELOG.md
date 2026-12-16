@@ -34,6 +34,8 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- A tab a session prints, as Antigravity CLI and `make` do, no longer reaches your terminal as a
+  tab, which shifted the rest of that line and the sidebar beside it.
 - On Linux, a session that exited before it read everything typed into it no longer leaves a
   thread and its pseudo-terminal open in `saaio server` until the server stops.
 - A Claude Code worker or master woken for news more than 8 times in a row without calling a tool,
