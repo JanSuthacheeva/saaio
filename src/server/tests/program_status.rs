@@ -92,7 +92,7 @@ fn an_error_after_the_hooks_ended_the_turn_blocks_nothing() {
     fs::write(dir.path().join("csv/go"), "").unwrap();
     thread::sleep(WATCH_EVERY * 3);
 
-    assert!(blockers(&store, id).is_empty());
+    assert_eq!(blockers(&store, id), Vec::<String>::new());
     stop(&paths, handle);
 }
 
@@ -318,7 +318,7 @@ fn a_failed_claude_code_turn_is_left_to_its_stop_failure_hook() {
     fs::write(folder.join("go"), "").unwrap();
     thread::sleep(WATCH_EVERY * 3);
 
-    assert!(blockers(&store, id).is_empty());
+    assert_eq!(blockers(&store, id), Vec::<String>::new());
     assert_eq!(store.busy(&waiter), Busy::Turn);
     stop(&paths, handle);
 }

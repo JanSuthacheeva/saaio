@@ -276,7 +276,7 @@ skills = ["my-fix"]
         Workflow::of(&[("fix", &["my-fix"])]),
         "a built-in name replaces it whole"
     );
-    assert!(fix.branch_types.is_empty());
+    assert_eq!(fix.branch_types, Vec::<String>::new());
     assert_eq!(config.kind(Some("feature")).unwrap().1, &Kind::feature());
     assert!(config.kind(Some("research")).is_some());
     assert!(config.kind(Some("chores")).is_none());

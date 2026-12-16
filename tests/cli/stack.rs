@@ -125,7 +125,7 @@ fn start_refuses_a_base_nowhere_or_no_branch_before_making_anything() {
         stdout(&invalid)
     );
     assert_eq!(plain.status.code(), Some(2), "{}", stderr(&plain));
-    assert!(lab.branches().is_empty());
+    assert_eq!(lab.branches(), Vec::<String>::new());
     assert!(!lab.repo.join(".saaio/worktrees").exists());
     assert!(
         !stdout(&lab.run(&[])).contains("shop-4"),
