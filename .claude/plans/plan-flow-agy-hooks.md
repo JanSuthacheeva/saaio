@@ -272,16 +272,16 @@ Stop, a turn's start typed, a busy Stop not delegated.
 - [x] Add `LineReader` and change `Adapter::translate` and `Adapter::turn` to take it, with
       `approver` called inside `translate`; adapt `hook.rs` (`transcript_line`), `fuzzing.rs` and
       the tests, all existing tests green
-- [ ] Add `Adapter::Agy` named `agy` with the launch methods' arms, `worker_instructions`,
+- [x] Add `Adapter::Agy` named `agy` with the launch methods' arms, `worker_instructions`,
       `PHASE_PROMPT` and `typed_skill` in `adapter.rs`, and `agy.rs` with `event`, `of_subagent`,
-      `session`, `before_tool`, `command`, `asks`, `takes_instructions`, with unit tests on the
-      fixtures
+      `session`, `before_tool`, `command`, `asks`, with unit tests on the fixtures
 - [ ] Add `agy::translate` for PreInvocation, PreToolUse and PostToolUse (`prompted`,
       `read_skill_phase`, `question`, `subagent`), with a test per table row
 - [ ] Add `agy::stop`, `answer`, `delegated_stop`, `failure` and `agy::turn`, with tests for a
       plain Stop, a continued Stop, a busy Stop with a subagent out, with a subagent back, with a
       background command, an ERROR Stop and an unreadable transcript
-- [ ] Add `Reply`, `Output`, `Adapter::output`, `Adapter::takes_instructions` and `agy::reply`,
+- [ ] Add `Reply`, `Output`, `Adapter::output`, `Adapter::takes_instructions`, `agy::takes_instructions`
+      and `agy::reply`,
       with tests that each reply is JSON with agy's keys and that Claude Code and Codex wake as
       before
 - [ ] Restructure `hook.rs` into `run`, `handle`, `hook` returning `Reply`, `instructions` and
