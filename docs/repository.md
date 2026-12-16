@@ -89,7 +89,7 @@ adjust or write them yourself.
 ## Trust
 
 The scripts in `.saaio` are code from the repository, and saaio runs them on your machine. That is
-why it runs them, and lets a Codex worker trust its worktree, only once you trusted the
+why it runs them, and lets a Codex or agy worker trust its worktree, only once you trusted the
 repository. A repository without scripts needs no trust for a Claude Code worker.
 
 ### Trusting a repository

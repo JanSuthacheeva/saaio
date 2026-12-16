@@ -6,17 +6,17 @@ what it can, and asks you the rest.
 - One worker per feature, each in its own git worktree and branch
 - Sidebar and board show every worker's state and agent
 - Phases and skills are configurable, works without any skills
-- Claude Code and Codex (experimental), state comes from their hooks
+- Claude Code, Codex and Antigravity CLI (both experimental), state comes from their hooks
 - saaio CLI for agents (TOON) and scripts (--json)
 
-> saaio is young. Expect rough edges, especially with Codex, which is experimental and not yet
-> well tested. Bug reports are welcome.
+> saaio is young. Expect rough edges, especially with Codex and Antigravity CLI (agy), which are
+> experimental and not yet well tested. Bug reports are welcome.
 
 ![saaio with Claude Code and Codex workers](docs/media/saaio-ui.png)
 
 ## Install
 
-Requires macOS or Linux, git, and Claude Code or Codex.
+Requires macOS or Linux, git, and Claude Code, Codex or [Antigravity CLI](https://antigravity.google).
 
 ```sh
 curl -fsSL https://github.com/JanSuthacheeva/saaio/releases/latest/download/install.sh | sh
@@ -130,7 +130,7 @@ commented out at its default.
 | Worktrees | one branch and worktree per flow. `.saaio/setup` and `.saaio/teardown` run in each, once you trusted the repository (`saaio trust`, or the new-flow dialog asks). `SAAIO_SLOT` (1 to 20, unique across all projects) gives each worktree its own ports. The `setup-saaio` skill writes both scripts. |
 | Heavy commands | one at a time across a project's workers. A repo lists them under `[exclusive] commands` in `.saaio/config.toml` (`artisan test`, `pint`, `phpstan`); a run through `docker compose exec`, `docker exec` or Laravel Sail counts too. A worker's call waits while another worker runs one, and the sidebar says `waits turn`. `[exclusive] enabled = false` in your own config.toml turns it off. [Heavy commands](docs/repository.md#heavy-commands), [`[exclusive]`](docs/configuration.md#exclusive) |
 | Idle services | `.saaio/pause` stops the services of a flow that rested for `[services] pause_after_minutes` (5 by default), `.saaio/resume` starts them again when its worker works. [Pause and resume](docs/repository.md#pause-and-resume), [`[services]`](docs/configuration.md#services) |
-| Hooks | Claude Code and Codex (experimental) report through their own hooks, no screen reading. Codex workers trust saaio's hooks, and their own worktree once you trusted the repository, for that launch. A worker of either harness whose first turn never begins, held by a startup dialog or an unknown first command, shows as waiting. Any other command runs as a worker, shown as running or not. If any worker process exits while its flow is working, the flow shows blocked with its exit code and a short tail of pane output. |
+| Hooks | Claude Code, Codex and Antigravity CLI (both experimental) report through their own hooks, no screen reading. For Antigravity CLI saaio writes a plugin to `~/.gemini/config/plugins/saaio`, which does nothing outside saaio. Codex workers trust saaio's hooks, and their own worktree once you trusted the repository, for that launch. A worker of any of them whose first turn never begins, held by a startup dialog or an unknown first command, shows as waiting. Any other command runs as a worker, shown as running or not. If any worker process exits while its flow is working, the flow shows blocked with its exit code and a short tail of pane output. |
 | Projects | one store, master and sidebar per git repository, picked from the folder saaio runs in. `saaio status --all` and the board show every project. |
 | Plain sessions | an agent in any folder, no worktree, no flow |
 | Themes | terminal colors by default, built-in dark and light themes, live reload, themes written by other tools (Noctalia template in the docs) |

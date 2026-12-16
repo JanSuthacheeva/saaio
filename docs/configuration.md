@@ -82,7 +82,7 @@ skills = ["my-pr"]
 ```
 
 `skill` is the skill the first prompt calls: `saaio start "SHOP-217 add CSV export"` now sends
-`/my-feature SHOP-217 add CSV export` in Claude Code, and `$my-feature ...` in Codex. `phases` are
+`/my-feature SHOP-217 add CSV export` in Claude Code and agy, and `$my-feature ...` in Codex. `phases` are
 the flow's steps, 1 to 4 of them, and a skill the worker runs moves the flow to the phase that
 lists it. The prompt starts the work; the phases only track it. A phase named `implement` is the
 one a change asked for after the review goes back to
@@ -272,7 +272,7 @@ skills = []
 | Key | Required | Effect |
 | --- | --- | --- |
 | `phases` | yes | 1 to 4 phases in order, each a `name` (lowercase letters, digits, `-`) and the `skills` that start it |
-| `skill` | no | the skill the first prompt calls, filled into `{skill}`: `/name` in Claude Code, `$name` in Codex, the bare name for an agent without an adapter |
+| `skill` | no | the skill the first prompt calls, filled into `{skill}`: `/name` in Claude Code and agy, `$name` in Codex, the bare name for an agent without an adapter |
 | `prompt` | no | the first prompt. Unset: `{skill} {request}`, or `{request}` without a skill. An agent's own `prompt` wins over it ([The first prompt](#the-first-prompt)). |
 | `branch_types` | no | branch types the kind means. The first one the repo's `.saaio/config.toml` lists wins, else the repo's first ([repository.md](repository.md#branch-names)). `--type` picks another. |
 | `branch` | no, `true` | `false`: no branch and nothing to merge. The worktree is detached at the base, the worker answers in its pane, and the flow is done once a turn ends without a question ([flows.md](flows.md#research-flows)). |
@@ -309,8 +309,8 @@ kind. An opened merge request finishes the flow in its last phase, whatever its 
 only. A skill of a phase the running flow does not have reports nothing.
 
 > [!NOTE]
-> Codex has no skill event. A Codex worker's phase starts when a prompt names `$skill`, or when it
-> reads that skill's `SKILL.md`. saaio tells Codex to read each `SKILL.md` only when it begins that
+> Codex and agy have no skill event. Their worker's phase starts when a prompt names the skill, or
+> when it reads that skill's `SKILL.md`. saaio tells them to read each `SKILL.md` only when it begins that
 > skill. One command that reads the skills of several phases starts none.
 
 > [!WARNING]
@@ -320,8 +320,8 @@ only. A skill of a phase the running flow does not have reports nothing.
 ## Agents
 
 An agent is a command saaio runs in a pane. For harness-specific setup and recommended worker
-permissions, see [Agent permissions](agents.md). saaio has three built in: `claude` and `codex` run
-workers, and `master` runs the master:
+permissions, see [Agent permissions](agents.md). saaio has four built in: `claude`, `codex` and
+`agy` (Antigravity CLI) run workers, and `master` runs the master:
 
 ```toml
 [agents.claude]
@@ -334,6 +334,11 @@ command = ["codex", "{prompt}"]
 resume = ["codex", "resume", "{session}"]
 adapter = "codex"
 
+[agents.agy]
+command = ["agy", "-i={prompt}"]
+resume = ["agy", "--conversation", "{session}"]
+adapter = "agy"
+
 [agents.master]
 command = ["claude", "-n", "{name}", "--session-id", "{id}"]
 prompt = ""
@@ -341,7 +346,7 @@ resume = ["claude", "-n", "{name}", "--resume", "{id}"]
 adapter = "claude-code"
 ```
 
-`claude` and `codex` have no `prompt`: they get the flow's kind's
+`claude`, `codex` and `agy` have no `prompt`: they get the flow's kind's
 ([The first prompt](#the-first-prompt)). An agent with a built-in name replaces the built-in one
 whole, so repeat every key you want to keep.
 
@@ -350,7 +355,7 @@ whole, so repeat every key you want to keep.
 | `command` | yes | command line that starts a new session, one string per argument |
 | `prompt` | no | first prompt for every kind, filled into `{prompt}`. Unset: the flow's kind's prompt. |
 | `resume` | no | command line that continues the session after a restart. Without it: started once, not resumed. |
-| `adapter` | no | `"claude-code"` or `"codex"`: the harness whose hooks report the agent's state. Without it: the UI shows only whether the process runs. |
+| `adapter` | no | `"claude-code"`, `"codex"` or `"agy"`: the harness whose hooks report the agent's state. Without it: the UI shows only whether the process runs. |
 
 The command lines may use these placeholders:
 
@@ -361,7 +366,7 @@ The command lines may use these placeholders:
 | `{request}` | the request |
 | `{prompt}` | the first prompt, its placeholders filled |
 | `{skill}` | the kind's skill as the agent's harness calls it. In a kind's `prompt` only. |
-| `{session}` | the session id the harness picked, for a harness that picks its own (Codex). In `resume` only. |
+| `{session}` | the session id the harness picked, for a harness that picks its own (Codex, agy). In `resume` only. |
 | `{instructions}` | path of `master.md`, for a master that reads its instructions from a file. For the master only. |
 
 `{id}` and `{name}` are filled in `command`, `prompt` and `resume`, `{request}` in `command` and
@@ -379,13 +384,14 @@ prompt = "{request}"
 ```
 
 An added agent appears in `saaio start --agent` and the new-flow dialog. Without an `adapter`, its
-row shows only whether it runs. A custom agent that runs Claude Code or Codex sets `adapter`, so
+row shows only whether it runs. A custom agent that runs Claude Code, Codex or agy sets `adapter`, so
 saaio follows it like the built-in ones.
 
 With an adapter, saaio adds to the command line: its hooks, for workers a system prompt naming the
-saaio master, for the master `master.md`, and for Codex trust of the worktree in a
-[trusted](repository.md#trust) repository. Nothing is installed, and nothing is written to
-`~/.claude` or `~/.codex` ([flows.md](flows.md#how-a-worker-reports)).
+saaio master, for the master `master.md`, and for Codex and agy trust of the worktree in a
+[trusted](repository.md#trust) repository. Nothing is written to `~/.claude` or `~/.codex`
+([flows.md](flows.md#how-a-worker-reports)). agy takes hooks and instructions only from a plugin,
+which saaio writes to `~/.gemini/config/plugins/saaio` ([agents.md](agents.md#the-plugin)).
 
 ## The first prompt
 
@@ -393,16 +399,16 @@ A worker's first prompt is the first of these that is set:
 
 1. the agent's own `prompt`, for every kind
 2. the kind's `prompt`
-3. `{skill} {request}` with the kind's `skill`: `/ship-fix {request}` in Claude Code,
+3. `{skill} {request}` with the kind's `skill`: `/ship-fix {request}` in Claude Code and agy,
    `$ship-fix {request}` in Codex
 4. `{request}`
 
-saaio writes the skill the way the agent's harness calls one, so one kind serves Claude Code and
-Codex alike. `saaio start` records the prompt in the flow, and the flow keeps it when the config
+saaio writes the skill the way the agent's harness calls one, so one kind serves every
+harness. `saaio start` records the prompt in the flow, and the flow keeps it when the config
 changes.
 
 A plain session gets no first prompt. The master never gets one either: its agent's `prompt` is
-ignored, and a new Codex master is told to run `saaio status`.
+ignored, and a new Codex or agy master is told to run `saaio status`.
 
 ## When a change applies
 

@@ -37,6 +37,7 @@ pub const INSTRUCTIONS: DefaultFile = DefaultFile {
         include_str!("master-v12.md"),
         include_str!("master-v13.md"),
         include_str!("master-v14.md"),
+        include_str!("master-v15.md"),
     ],
 };
 

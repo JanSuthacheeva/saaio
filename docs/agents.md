@@ -7,13 +7,16 @@
     - [Automatic approval review](#automatic-approval-review)
     - [Command rules](#command-rules)
     - [Phase tracking](#phase-tracking)
+- [Antigravity CLI](#antigravity-cli)
+    - [The plugin](#the-plugin)
 
 ## Introduction
 
 A worker runs while you are somewhere else, so every permission prompt it stops at is time it
 spends waiting for you. How much a worker may do on its own is a choice that belongs to each
-harness, not to saaio, and this page recommends settings for workers in Claude Code and Codex. It
-was verified with Codex CLI 0.163.0 and Claude Code 2.1.302 on 2026-10-18.
+harness, not to saaio, and this page recommends settings for workers in Claude Code, Codex and
+Antigravity CLI (`agy`). It was verified with Codex CLI 0.163.0 and Claude Code 2.1.302 on
+2026-10-18, and with agy 1.5.31 on 2026-12-16.
 
 saaio adds only what it needs to follow a worker, on each launch and resume. Everything else you
 configure in the harness itself:
@@ -22,6 +25,7 @@ configure in the harness itself:
 | --- | --- | --- |
 | Codex | Eight reporting hooks and trust for those exact hooks through `-c`, plus trust for the worker's worktree once you [trusted](repository.md#trust) the repository, and no update check at startup. The worker also receives instructions for talking to the master and reading workflow skills only when it begins them. | Approval handling, command rules, sandbox network access, and reasoning effort. |
 | Claude Code | Reporting and wait hooks in a `--settings` JSON argument, plus worker instructions through `--append-system-prompt`. A worker and the master run with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100`, and a resumed one gets `--system-prompt-snapshot off` (see below). | Permission mode and allow rules. |
+| Antigravity CLI | A plugin with its reporting hooks, written once to `~/.gemini/config/plugins/saaio` ([below](#the-plugin)), plus trust for the worker's worktree through `--settings` once you [trusted](repository.md#trust) the repository. The worker's instructions come from the plugin's session-start hook. | Permission mode and rules. |
 
 saaio does not edit `~/.codex` or `~/.claude`. The Codex trust passed by saaio covers its own hooks
 and, in a trusted repository, the worker's worktree. Other hooks still follow Codex's normal trust
@@ -138,6 +142,37 @@ Codex phase tracking is experimental. Codex has no Skill tool hook, so saaio tre
 of one configured phase skill's `SKILL.md` as a phase start. This depends on the worker following
 the instruction saaio supplies through `developer_instructions`: read each workflow skill only
 when beginning it, never ahead. A command reading skills from several phases starts none.
+
+## Antigravity CLI
+
+agy starts in its `auto` mode, which approves edits and commands it judges safe. To give workers
+another mode, put `--mode` into both launch commands, or pick one in agy's own settings:
+
+```toml
+[agents.agy]
+command = ["agy", "--mode", "accept-edits", "-i={prompt}"]
+resume = ["agy", "--mode", "accept-edits", "--conversation", "{session}"]
+adapter = "agy"
+```
+
+Keep the prompt and its flag one argument, `-i={prompt}`. The master and plain sessions start
+without a prompt, and a separate `-i` would be left without its value.
+
+> [!NOTE]
+> saaio passes the worktree's trust as `--settings`, and agy uses only the last one it is given. Leave
+> the flag out of your own command, or agy asks whether to trust the folder.
+
+### The plugin
+
+agy takes hooks from files only, not from its command line. So the first time saaio opens an agy
+session, it writes a plugin of two small files, `plugin.json` and `hooks.json`, to
+`~/.gemini/config/plugins/saaio`. agy loads it in every session, but its hooks do nothing unless
+saaio opened the session: elsewhere each one prints `{}` and exits.
+
+- An update of saaio brings the plugin up to date. A file you edited stays as you left it.
+- `agy plugin disable saaio` turns it off. saaio then no longer sees what agy sessions do, and
+  their workers get no instructions.
+- If you delete it, the next agy session saaio opens writes it again.
 
 Sources: [Codex configuration reference](https://developers.openai.com/codex/config-reference),
 [Claude Code permissions](https://code.claude.com/docs/en/permissions), and

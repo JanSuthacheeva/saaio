@@ -29,7 +29,7 @@ saaio runs on macOS and Linux:
 | --- | --- |
 | macOS or Linux | Apple silicon or Intel; x86_64 or aarch64. The Linux binaries are static and run on any distribution. |
 | git | |
-| [Claude Code](https://github.com/anthropics/claude-code) or [Codex](https://github.com/openai/codex) | either or both |
+| [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex) or [Antigravity CLI](https://antigravity.google) | any of them |
 
 ## Installing saaio
 
@@ -123,8 +123,8 @@ On its first run, saaio writes three files to `~/.config/saaio`:
 An agent opening in a folder it does not trust yet, such as a Claude Code worker's new worktree,
 or the master's or a plain session's folder, asks whether to trust it. Answer it in its pane.
 
-Codex workers trust saaio's hooks without asking, and their own worktree once you trusted the
-repository: `saaio start` refuses until you do, and the new-flow dialog asks
+Codex workers trust saaio's hooks without asking. Codex and agy workers trust their own worktree
+once you trusted the repository: `saaio start` refuses until you do, and the new-flow dialog asks
 ([repository.md](repository.md#trust)).
 
 ## Updating

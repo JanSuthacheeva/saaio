@@ -165,5 +165,5 @@ refuses, before and after, so the trust dialog that follows it still counts.
 - [x] Ignore agy's sign-in report in `blocked_at_start`, with tests that the trust dialog after it still waits and a lasting sign-in ends as a stalled start
 - [x] Hold news and typed lines with `past_start` and `PaneState.rested`, with server tests for an agy pane before and after its idle report and one that reports nothing
 - [x] Refuse an untrusted repository for agy in `saaio start`, count `ANTIGRAVITY_AGENT` as an agent's shell and add agy to `TOOLS`, with CLI tests
-- [ ] Update docs/*.md, README.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
+- [x] Update docs/*.md, README.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
 - [ ] End-to-end check with real agy in scratch folders and a scratch store: a worker with a tool call and a queued master message, a server restart that resumes it with news waiting, a plain session, the master; the real `~/.gemini/config` unchanged

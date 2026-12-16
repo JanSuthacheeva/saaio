@@ -94,7 +94,8 @@ it before the server starts.
 ### Run by an agent or a script
 
 saaio counts as run by an agent or a script when stdin or stdout is not a terminal, or when
-`SAAIO_FLOW_ID`, `SAAIO_MASTER=1`, `CLAUDECODE` or `CODEX_THREAD_ID` is set. The UI never opens
+`SAAIO_FLOW_ID`, `SAAIO_MASTER=1`, `CLAUDECODE`, `CODEX_THREAD_ID` or
+`ANTIGRAVITY_AGENT` is set. The UI never opens
 there, so a worker or the master can run `saaio` safely. Instead, it prints the flow counts, one
 line per flow, and the question or reason of each waiting or blocked flow:
 
@@ -147,7 +148,7 @@ saaio start --plain <folder> [--name <name>] [--agent <agent>]
 steps:
 
 1. refuses a repository not [trusted](repository.md#trust) yet when it has `.saaio` scripts or the
-   agent is Codex
+   agent is Codex or agy
 2. picks the kind and names the flow
 3. claims a slot (1 to 20, [repository.md](repository.md#slots-and-ports))
 4. creates a git worktree in `.saaio/worktrees/<name>` on a new branch, from what the repository
@@ -605,7 +606,7 @@ saaio trust --list
 ```
 
 `saaio trust` trusts the repository `<folder>` is in (default: the current folder), so saaio runs
-its `.saaio` scripts and lets Codex workers trust its worktrees ([repository.md](repository.md#trust)).
+its `.saaio` scripts and lets Codex and agy workers trust its worktrees ([repository.md](repository.md#trust)).
 Only a person trusts: run without a terminal, or in an agent's or a worker's shell, it refuses.
 
 ```
@@ -629,7 +630,7 @@ saaio bug-report
 `saaio bug-report` writes `saaio-report-<date>.txt` in `reports/` of the shared folder
 ([files.md](files.md#the-shared-folder)), or `saaio-report-<date>-2.txt` and on when that name is
 taken, readable only by you, never into the current folder or a repository: the
-versions of saaio, the OS, `claude`, `codex`, `gh` and `glab`, the store's path, whether
+versions of saaio, the OS, `claude`, `codex`, `agy`, `gh` and `glab`, the store's path, whether
 `config.toml` and `theme.toml` load, and the last 300 lines of `server.log` and `server.log.1`.
 The home folder is written `~`, also as the real path a linked home leads to and in Claude Code's
 project names (`-Users-you-...`). Works without a store, and then says why there is none. Without
@@ -708,7 +709,7 @@ and are not for manual use:
 | Command | Run by |
 | --- | --- |
 | `saaio server` | `saaio`, when it opens the UI and no server runs. Owns every session. Log: `server.log` ([files.md](files.md)). |
-| `saaio hook claude-code`, `saaio hook codex` | the hooks saaio adds to each worker. Reads the hook's event on stdin (an event over 16 MiB is skipped) and reports what changes the flow. Never prints to stdout, never fails a worker's turn. Its errors go to `server.log`. For Codex, exits 2 at Stop to hand over news. |
+| `saaio hook claude-code`, `saaio hook codex`, `saaio hook agy` | the hooks saaio adds to each worker. Reads the hook's event on stdin (an event over 16 MiB is skipped) and reports what changes the flow. Prints nothing to stdout, except for agy its one JSON answer, never fails a worker's turn. Its errors go to `server.log`. For Codex, exits 2 at Stop to hand over news. |
 | `saaio turn` | `saaio hook`, once a worker's heavy command took the project's turn. Keeps it while the run lasts, then exits, which frees it. Says why in `server.log`. |
 | `saaio wait [--master]` | Claude Code sessions, as a background hook. Sleeps until there is news for the session, prints it to stderr and exits 2, which wakes the session. `--master` waits for the master's news. |
 
@@ -755,7 +756,7 @@ saaio reads these variables:
 | `SAAIO_MASTER` | `1` in the master's session, whose hooks report no flow |
 | `SAAIO_PROOF` | the key the server hands each session it opens. `saaio hook` and `saaio wait` act for `SAAIO_FLOW_ID` or `SAAIO_MASTER` only with that session's key, and `saaio send` only with the master's. |
 | `XDG_RUNTIME_DIR`, `TMPDIR` | where the socket goes when the store's path is too long for one ([files.md](files.md#the-store)) |
-| `CLAUDECODE`, `CODEX_THREAD_ID` | set by Claude Code or Codex. `saaio` prints the flows instead of opening the UI. |
+| `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` | set by Claude Code, Codex or agy. `saaio` prints the flows instead of opening the UI. |
 | `SSH_CONNECTION`, `SSH_TTY`, `WAYLAND_DISPLAY`, `DISPLAY` | how the UI copies: OSC 52 only over SSH, else also `pbcopy`, `wl-copy` or `xclip` ([ui.md](ui.md#copying)) |
 | `TERM`, `TERM_PROGRAM`, `VTE_VERSION`, `ALACRITTY_WINDOW_ID` | which sequence the UI's desktop notifications use: OSC 9, OSC 777 or the bell ([ui.md](ui.md#notifications)) |
 | `TMUX` | the UI runs inside tmux: it asks tmux which terminal is attached and sends its notifications through tmux's passthrough |

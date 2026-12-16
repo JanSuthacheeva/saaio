@@ -21,6 +21,7 @@
 - [How a worker reports](#how-a-worker-reports)
     - [Claude Code](#claude-code)
     - [Codex](#codex)
+    - [Antigravity CLI](#antigravity-cli)
     - [Other agents and subagents](#other-agents-and-subagents)
 
 ## Introduction
@@ -62,7 +63,7 @@ All three run the same steps: pick the kind, name the flow, create its worktree 
 a slot, run the repository's setup script, and open the worker.
 
 The worker begins with its kind's first prompt: `/ship-feature SHOP-217 add CSV export` for a
-feature in Claude Code, `$ship-feature ...` in Codex, `/ship-fix ...` for a fix. saaio also adds
+feature in Claude Code and agy, `$ship-feature ...` in Codex, `/ship-fix ...` for a fix. saaio also adds
 to its system prompt that it runs as a worker of saaio, and that messages from the saaio master
 are answers to act on. A stacked flow is also told that its merge request targets its base.
 
@@ -233,8 +234,8 @@ the worker's session runs again. How a session is woken depends on its harness:
 | Harness | How a session is woken |
 | --- | --- |
 | Claude Code | `saaio wait` runs in the background after each turn, sleeps until there is news, then wakes the session |
-| Codex, busy | news arrives when the turn ends |
-| Codex, idle | saaio's server types the news in as one paste, after ten seconds without typing in that pane. Never before the session's first turn. |
+| Codex and agy, busy | news arrives when the turn ends |
+| Codex and agy, idle | saaio's server types the news in as one paste, after ten seconds without typing in that pane. Never before the session's first turn, and into a resumed agy only once it shows its prompt. |
 
 `saaio status <name> --full` shows a worker's last answer, up to 4000 characters.
 
@@ -403,7 +404,8 @@ How to write the scripts is explained in [repository.md](repository.md#pause-and
 
 saaio learns what a worker does through the harness's own hooks, so neither the agent nor its
 skills take any part. The UI adds the hooks to the command line of an agent with an `adapter`.
-They run next to your own hooks, and nothing is installed. Each hook runs `saaio hook`, which
+They run next to your own hooks, and nothing is installed, except for agy a
+plugin ([agents.md](agents.md#the-plugin)). Each hook runs `saaio hook`, which
 records only the events that change the flow.
 
 ### Claude Code
@@ -490,6 +492,40 @@ A few more differences from Claude Code:
 
 - There is no plan-progress tool, so no task counts.
 - There is no `/exit` event: end the flow from the UI or with `saaio remove`.
+
+### Antigravity CLI
+
+> [!WARNING]
+> Antigravity CLI support is experimental: it works, but is less tested than Claude Code and has
+> the gaps listed under Antigravity CLI in [ROADMAP.md](../ROADMAP.md).
+
+With `adapter = "agy"`, the hooks come from saaio's plugin in `~/.gemini/config/plugins/saaio`
+([agents.md](agents.md#the-plugin)). Its session-start hook also gives a worker its instructions,
+and the master `master.md`. A worker trusts its own worktree for that launch once you
+[trusted](repository.md#trust) the repository.
+
+| agy event | Reported |
+| --- | --- |
+| a prompt | `working`, and the phase of a typed `/skill` |
+| a read of a configured phase skill's `SKILL.md` | that skill's phase |
+| a subagent (`invoke_subagent`) | `delegated <its task>`, until its report wakes the main agent |
+| a question (`ask_question`) | `waiting <the question>` |
+| a tool finishing | `working`. A changed file can take the flow [back to implement](#going-back-to-implement). A merge request, as for Claude Code. |
+| the end of a turn | as for Claude Code |
+| a turn that failed | `blocked turn failed: <agy's error>` |
+| the folder trust dialog before the first turn | `waiting a permission dialog holds this worker` |
+| no first turn 30 seconds after launch, such as at its sign-in | as for Claude Code |
+
+A few more differences from Claude Code:
+
+- A permission prompt and an Esc are not reported, so the flow shows `working` until the next
+  event.
+- A resumed session keeps the instructions of its first launch: a stacked worker whose base
+  merged is not told its new base, and the master does not read a changed `master.md`. A master
+  started fresh does.
+- There is no plan-progress tool, so no task counts, and no `/exit` event: end the flow from the
+  UI or with `saaio remove`.
+- The peek shows no agy transcript yet.
 
 ### Other agents and subagents
 
