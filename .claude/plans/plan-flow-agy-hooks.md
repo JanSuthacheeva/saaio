@@ -305,3 +305,56 @@ before `hook.rs` uses them, and unused code fails the lint.
       `saaio hook agy`, a scratch `SAAIO_HOME` with a flow started for that folder, one short
       prompt with a tool call and a queued master message; `saaio status --json` shows the
       session, working, the answer and idle, and agy continues with the news; keep quota use small
+
+## Review
+
+Reviewed in isolation on 2026-12-16 against this plan and CLAUDE.md, every changed line read.
+No finding in data, security, boundaries or behaviour against the plan.
+
+### Fixed
+
+- The plan's "reply `{}` after the waits" had no end-to-end test: only unit tests read agy's
+  `CommandLine`. Added `an_agy_heavy_call_waits_too_and_answers_its_empty_object_after_it` in
+  `tests/cli/turn.rs`; it passed at once, so it closes a gap, not a bug (2740687).
+
+### Open
+
+- A subagent that never reports (killed, failed) leaves the transcript's last subagent step the
+  call, so every later busy Stop (a background command) reads as delegated: the busy mark stays
+  and no news is handed over until a Stop with `fullyIdle` true. What agy writes for a failed
+  subagent is not recorded. Recommendation: record one in flow agy-status and decide there; no
+  change now.
+- `hooks_failed_turn` is true on the strength of a hand-edited fixture (assumption 5).
+  Recommendation: keep, and check it against a real failed turn in agy-status as planned.
+- `adapter = "agy"` is valid in config.toml from this branch on, and such a worker starts with no
+  hooks and no instructions (assumption 7). Recommendation: fine as long as agy-launch merges
+  before the next release; otherwise refuse the adapter at launch until then.
+- A wake-up after a turn that was cut before any response has a `USER_INPUT` as the transcript's
+  last prompt or response and counts as typed (a second Prompted). Recommendation: leave it.
+- `src/cli/commands/hook.rs` has 654 production lines (580 on main) against the rule of about
+  400. Recommendation: a follow-up that moves the waits (`wait_for_services`, `wait_for_turn`,
+  `heavy`, `agent_of`, `keep_turn`) into a child module; not in this branch.
+
+### Where to look
+
+1. `src/adapter/agy.rs` `stop` -> `delegated_stop` -> `subagent_call_or_message`, with `turn`:
+   when a busy Stop ends no turn. This decides whether a worker ever gets idle and hears news.
+2. `src/adapter/agy.rs` `prompted` and `answer`: what the transcript's last prompt or response
+   means, and what an unreadable transcript counts as.
+3. `src/cli/commands/hook.rs` `run` -> `handle` -> `hook` -> `instructions`: every early return is
+   `Reply::Nothing`, and agy's SessionStart returns before the turn is looked at.
+4. `src/adapter.rs` `output` and `agy::reply`: the three JSON lines agy reads.
+
+Routine, can be skimmed: the fixtures, the `Agy` arms of the launch methods (empty until
+agy-launch), `strategies.rs`, `fuzzing.rs`, `.fuzz/`, the CLAUDE.md lines.
+
+### Checks
+
+- Tests, clippy and fmt passed at 7b9a597 (the implementer's run); after the one test-only fix,
+  fmt, clippy and the `turn::` tests of `tests/cli` passed at 2740687. The full suite was not run
+  again.
+- Probed by hand with the built binary in a scratch store: a folder as `transcriptPath`, the same
+  Stop twice, nobody's SessionStart, payloads that are an array, a string, null or start with a
+  BOM, a transcript whose last line is a bare string: always `{}`, exit 0, nothing recorded twice.
+- Claude Code's security review ran on `main...HEAD`: no findings. The only production change of
+  the review is none, so no fix needed a second review.
