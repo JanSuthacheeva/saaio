@@ -116,6 +116,11 @@ edits (rustfmt breaks it over four). No production code changes.
   and passes after); on the pinned toolchain `cargo fmt --check`,
   `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` pass
 - [x] Name this plan in CLAUDE.md's list of plans
-- [ ] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
+- [x] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
   both jobs green, the clippy and the test step each; if the test step fails on stable, stop and
   report it as its own bug
+
+## Result
+
+Run 49704253740 (`workflow_dispatch` on `flow/stable-clippy` at b444b3c, 2026-12-16): clippy and
+the tests pass on the latest stable on Linux and macOS.
