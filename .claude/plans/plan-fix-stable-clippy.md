@@ -85,6 +85,10 @@ already use (`Vec::<FlowId>::new()` in `src/store.rs`, `vec![]` in `src/program_
 compared with `vec![]` is ambiguous. One line changes in `src/adapter.rs`, which PR #147 also
 edits (rustfmt breaks it over four). No production code changes.
 
+PR #147 merged first and brought six more, rewritten the same way after merging main: in
+`src/adapter.rs` four compare with one `let none = Vec::<String>::new();` and `waiter_env()` with
+`vec![]`; in `src/adapter/agy/tests.rs` `questions[1].options` with `vec![]`.
+
 ## Also affected
 
 - The tests on latest stable have not run since 2026-10-27 (1.99.1, green). Whether they pass on
@@ -106,8 +110,8 @@ edits (rustfmt breaks it over four). No production code changes.
 
 ## Open questions
 
-1. Make a failed weekly run visible (an issue opened by the workflow, say)? - recommended: not in
-   this fix; a roadmap item or a flow of its own if wanted.
+None. Making a failed weekly run visible was decided as a roadmap item, not part of this fix: "An
+issue when a weekly workflow fails" in ROADMAP.md, Planned soon.
 
 ## Tasks
 
@@ -128,3 +132,40 @@ edits (rustfmt breaks it over four). No production code changes.
 `workflow_dispatch` runs on `flow/stable-clippy`, 2026-12-16, cargo 1.100.1, clippy and tests
 green on Linux and macOS in both: 49704253740 at b444b3c, and 49705868767 at 97bfb7f, after main
 with PR #147 was merged in.
+
+## Review
+
+Reviewed `origin/main...12caf72`, isolated from the implementation. No defect in the code: every
+rewritten assert checks what it checked before and now prints the value when it fails; no
+production code changes, and no assert of the flagged shape was found in `src/bin/site/`, which
+`stable.yml` does not lint.
+
+### Fixed
+
+- This plan was behind the branch: Fix left out the six asserts from PR #147, and the open
+  question was already answered by the roadmap row. Corrected in the commit that adds this section.
+
+### Open
+
+- The roadmap row names `stable` and `fuzz`, but `ci.yml` also runs `deny` alone on a daily
+  schedule, with no issue on failure either. Recommendation: decide when the item is built whether
+  it covers that run too; no change now.
+- The row's "fail without telling anyone" can read as if both fail today; the last four `fuzz` runs
+  passed. Recommendation: "when the weekly `stable` or `fuzz` workflow fails, nothing in the
+  repository says so, ..."; wording only, not a blocker.
+
+### Where to look
+
+1. `src/adapter.rs` `agy_takes_no_arguments_until_saaio_launches_it`: the only rewrite that is not
+   one for one (a shared `none`).
+2. `ROADMAP.md`, the new row: the only text users see.
+
+Routine, skim: the other asserts, CLAUDE.md's plan list.
+
+### Checks
+
+fmt, clippy and tests passed at 97bfb7f on the pinned toolchain, as reported by the implementer;
+the `stable` run 49705868767 at the same commit is green on Linux and macOS, clippy and tests each
+(read from GitHub). Since then only this plan and ROADMAP.md changed; the docs site's tests, its
+link check included, pass at 12caf72. No security review tool ran: the diff is test asserts and
+Markdown.
