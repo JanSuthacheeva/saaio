@@ -24,6 +24,7 @@ Nothing in progress.
 | Panes run the server's saaio | an agent's `saaio send` runs whichever `saaio` comes first on PATH, which can be another build than the server's; the UI and `saaio update` warn about it | each pane's PATH starts with the folder of the binary the server runs, so its `saaio` always matches the server |
 | Panes name saaio as their terminal | a pane inherits `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and `TMUX` from wherever the server started, so in a server started inside tmux a pane's program believes it runs in tmux | each pane's `TERM_PROGRAM` is `saaio`, and the outer terminal's variables are left out |
 | Package managers | prebuilt binaries come from the install script or the GitHub release, else `cargo install` builds from source | a Homebrew tap and `cargo binstall saaio` |
+| An issue when a weekly workflow fails | the weekly `stable` and `fuzz` workflows fail without telling anyone, so a break on the latest stable Rust can go unnoticed for weeks | a failed run opens an issue that names the workflow and links the run |
 | Windows | saaio runs on macOS and Linux | Windows support: the UI and `saaio server` talk over something other than a Unix socket, panes run in ConPTY, `saaio start` claims slots without `flock`, and the `.saaio/setup` and `.saaio/teardown` hooks run without a Unix shell |
 
 ## Planned future
