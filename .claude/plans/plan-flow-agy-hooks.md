@@ -269,7 +269,7 @@ Stop, a turn's start typed, a busy Stop not delegated.
       subagent's payloads, the transcripts for answer, typed prompt, subagent out, subagent back
       and background command) with paths and ids replaced, and `README.md` mapping them and naming
       the hand-edited ones
-- [ ] Add `LineReader` and change `Adapter::translate` and `Adapter::turn` to take it, with
+- [x] Add `LineReader` and change `Adapter::translate` and `Adapter::turn` to take it, with
       `approver` called inside `translate`; adapt `hook.rs` (`transcript_line`), `fuzzing.rs` and
       the tests, all existing tests green
 - [ ] Add `Adapter::Agy` named `agy` with the launch methods' arms, `worker_instructions`,

@@ -410,8 +410,12 @@ fn hook(
     log: &Log,
     now: u64,
 ) -> Option<String> {
-    let approver = adapter.approver(payload, |file, matches| rollout_line(file, matches, log));
-    let kinds = adapter.translate(payload, &workflow_for(store, hooked, config, now), approver);
+    let last_line = |file: &Path, matches: &LineMatch| transcript_line(file, matches, log);
+    let kinds = adapter.translate(
+        payload,
+        &workflow_for(store, hooked, config, now),
+        &last_line,
+    );
     let waiter = match hooked {
         Hooked::Nobody => return None,
         Hooked::Master => {
@@ -426,7 +430,7 @@ fn hook(
             Waiter::Flow(*id)
         }
     };
-    match adapter.turn(payload)? {
+    match adapter.turn(payload, &last_line)? {
         Turn::Began => mark_busy(store, &waiter, log, Busy::Turn),
         Turn::Idle => mark_busy(store, &waiter, log, Busy::Idle),
         Turn::Ended if adapter.wakes_itself() => mark_busy(store, &waiter, log, Busy::Idle),
@@ -446,14 +450,14 @@ fn hook(
     None
 }
 
-/// The last line of a rollout that `matches`; a read that fails goes to server.log and counts as
-/// none.
-fn rollout_line(file: &Path, matches: &LineMatch, log: &Log) -> Option<String> {
+/// The last line of a session's transcript that `matches`; a read that fails goes to server.log
+/// and counts as none.
+fn transcript_line(file: &Path, matches: &LineMatch, log: &Log) -> Option<String> {
     match tail::last_line(file, matches, tail::CHUNK) {
         Ok(line) => line,
         Err(error) => {
             log.error(&format!(
-                "could not read the rollout {}: {error}",
+                "could not read the transcript {}: {error}",
                 file.display()
             ));
             None

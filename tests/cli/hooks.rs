@@ -232,7 +232,7 @@ fn a_codex_permission_waits_only_when_the_user_answers_it() {
     }
     let server_log = fs::read_to_string(home.path().join("server.log")).unwrap();
     assert!(
-        server_log.contains("could not read the rollout") && server_log.contains("missing.jsonl"),
+        server_log.contains("could not read the transcript") && server_log.contains("missing.jsonl"),
         "{server_log}"
     );
 }

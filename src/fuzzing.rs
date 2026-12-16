@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::adapter::{Adapter, Approver};
+use crate::adapter::{Adapter, LineReader};
 use crate::event::{EVENT_VERSION, Event};
 use crate::fold;
 use crate::id::FlowId;
@@ -57,31 +57,41 @@ pub fn log(bytes: &[u8]) {
 ///
 /// When the adapter panics, or an event it makes does not survive its line.
 pub fn claude_code_hook(text: &str) {
-    hook(Adapter::ClaudeCode, text, Approver::User);
+    hook(Adapter::ClaudeCode, text, &|_, _| None);
 }
 
-/// Any text as a Codex hook payload, for either approver.
+/// Any text as a Codex hook payload, for either approver: a rollout that says nothing, and one
+/// whose turn routes approvals to the reviewer.
 ///
 /// # Panics
 ///
 /// When the adapter panics, or an event it makes does not survive its line.
 pub fn codex_hook(text: &str) {
-    hook(Adapter::Codex, text, Approver::User);
-    hook(Adapter::Codex, text, Approver::Reviewer);
+    hook(Adapter::Codex, text, &|_, _| None);
+    let turn = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|payload| payload["turn_id"].as_str().map(str::to_string));
+    let reviewed = serde_json::json!({
+        "type": "turn_context",
+        "payload": { "turn_id": turn, "approvals_reviewer": "auto_review" },
+    })
+    .to_string();
+    hook(Adapter::Codex, text, &|_, matches| {
+        matches(&reviewed).then(|| reviewed.clone())
+    });
 }
 
 /// Every event a payload means, through the adapter's whole surface; text that is not JSON ends
 /// where saaio hook stops.
-fn hook(adapter: Adapter, text: &str, approver: Approver) {
+fn hook(adapter: Adapter, text: &str, last_line: &LineReader) {
     let Ok(payload) = serde_json::from_str::<Value>(text) else {
         return;
     };
-    adapter.turn(&payload);
+    adapter.turn(&payload, last_line);
     adapter.before_tool(&payload);
     adapter.command(&payload);
     adapter.asks(&payload);
-    adapter.approver(&payload, |_, _| None);
-    for kind in adapter.translate(&payload, &Workflow::builtin(), approver) {
+    for kind in adapter.translate(&payload, &Workflow::builtin(), last_line) {
         log_line(&Event::new(0, kind).to_line());
     }
 }

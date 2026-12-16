@@ -67,6 +67,9 @@ pub enum Turn {
 /// Which lines of a file a reader looks for.
 pub type LineMatch = dyn Fn(&str) -> bool;
 
+/// Reads the last line of a file that matches; None when there is none or it cannot be read.
+pub type LineReader<'a> = dyn Fn(&Path, &LineMatch) -> Option<String> + 'a;
+
 /// Who answers a permission request a hook reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Approver {
@@ -244,8 +247,9 @@ impl Adapter {
     }
 
     /// Where a hook event leaves the session's turn, so the server types only into an idle
-    /// session; None for an event that is neither.
-    pub fn turn(self, payload: &Value) -> Option<Turn> {
+    /// session; None for an event that is neither. `last_line` reads the last line that matches
+    /// in a file the payload names, for a harness whose payload does not say it all.
+    pub fn turn(self, payload: &Value, _last_line: &LineReader) -> Option<Turn> {
         match self {
             Adapter::ClaudeCode => claude_code::turn(payload),
             Adapter::Codex => codex::turn(payload),
@@ -286,11 +290,7 @@ impl Adapter {
     /// Who answers this payload's permission request: Codex's automatic reviewer when the
     /// rollout's turn routes approvals to it, else the user. `last_line` reads the last line that
     /// matches in a file the payload names; it is called only for a Codex PermissionRequest.
-    pub fn approver(
-        self,
-        payload: &Value,
-        last_line: impl FnOnce(&Path, &LineMatch) -> Option<String>,
-    ) -> Approver {
+    fn approver(self, payload: &Value, last_line: &LineReader) -> Approver {
         match self {
             Adapter::ClaudeCode => Approver::User,
             Adapter::Codex => codex::approver(payload, last_line),
@@ -313,16 +313,19 @@ impl Adapter {
     }
 
     /// The flow events one hook payload means; empty for one that means nothing. A permission
-    /// request the reviewer answers waits for no one.
+    /// request the reviewer answers waits for no one. `last_line` reads the last line that matches
+    /// in a file the payload names: what the payload itself lacks.
     pub fn translate(
         self,
         payload: &Value,
         workflow: &Workflow,
-        approver: Approver,
+        last_line: &LineReader,
     ) -> Vec<EventKind> {
         match self {
             Adapter::ClaudeCode => claude_code::translate(payload, workflow),
-            Adapter::Codex => codex::translate(payload, workflow, approver),
+            Adapter::Codex => {
+                codex::translate(payload, workflow, self.approver(payload, last_line))
+            }
         }
     }
 }
@@ -547,25 +550,76 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         let event = |name: &str| serde_json::json!({ "hook_event_name": name });
 
         assert_eq!(
-            Adapter::Codex.turn(&event("UserPromptSubmit")),
+            Adapter::Codex.turn(&event("UserPromptSubmit"), &|_, _| None),
             Some(Turn::Began)
         );
-        assert_eq!(Adapter::Codex.turn(&event("Stop")), Some(Turn::Ended));
-        assert_eq!(Adapter::Codex.turn(&event("Interrupt")), Some(Turn::Idle));
-        assert_eq!(Adapter::Codex.turn(&event("PreCompact")), Some(Turn::Began));
         assert_eq!(
-            Adapter::Codex.turn(&event("PostCompact")),
+            Adapter::Codex.turn(&event("Stop"), &|_, _| None),
+            Some(Turn::Ended)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("Interrupt"), &|_, _| None),
+            Some(Turn::Idle)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("PreCompact"), &|_, _| None),
+            Some(Turn::Began)
+        );
+        assert_eq!(
+            Adapter::Codex.turn(&event("PostCompact"), &|_, _| None),
             Some(Turn::Idle),
             "no Stop follows a compaction"
         );
-        assert_eq!(Adapter::Codex.turn(&event("PreToolUse")), None);
+        assert_eq!(
+            Adapter::Codex.turn(&event("PreToolUse"), &|_, _| None),
+            None
+        );
         let subagent = serde_json::json!({ "hook_event_name": "Stop", "agent_id": "01a1" });
         assert_eq!(
-            Adapter::Codex.turn(&subagent),
+            Adapter::Codex.turn(&subagent, &|_, _| None),
             None,
             "a subagent's turn is not the session's"
         );
-        assert_eq!(Adapter::ClaudeCode.turn(&event("Stop")), Some(Turn::Ended));
+        assert_eq!(
+            Adapter::ClaudeCode.turn(&event("Stop"), &|_, _| None),
+            Some(Turn::Ended)
+        );
+    }
+
+    #[test]
+    fn asks_the_transcript_who_answers_a_codex_permission_request() {
+        let fixture = |name: &str| -> String {
+            let path = format!(
+                "{}/src/adapter/fixtures/codex/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            std::fs::read_to_string(path).unwrap()
+        };
+        let payload: Value =
+            serde_json::from_str(&fixture("permission_bash_reviewed.json")).unwrap();
+        let rollout = fixture("rollout_auto_review.jsonl");
+        let reviewed = |_: &Path, matches: &LineMatch| {
+            rollout
+                .lines()
+                .rev()
+                .find(|line| matches(line))
+                .map(str::to_string)
+        };
+        let waits = |kinds: Vec<EventKind>| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::PermissionPending { .. }))
+        };
+
+        let workflow = Workflow::builtin();
+        assert!(!waits(
+            Adapter::Codex.translate(&payload, &workflow, &reviewed)
+        ));
+        assert!(waits(Adapter::Codex.translate(
+            &payload,
+            &workflow,
+            &|_, _| None
+        )));
     }
 
     #[test]
