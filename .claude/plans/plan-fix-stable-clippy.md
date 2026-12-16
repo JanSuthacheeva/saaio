@@ -144,15 +144,14 @@ production code changes, and no assert of the flagged shape was found in `src/bi
 
 - This plan was behind the branch: Fix left out the six asserts from PR #147, and the open
   question was already answered by the roadmap row. Corrected in the commit that adds this section.
+- The roadmap row's "fail without telling anyone" could read as if both workflows fail today;
+  reworded after the review.
 
 ### Open
 
 - The roadmap row names `stable` and `fuzz`, but `ci.yml` also runs `deny` alone on a daily
   schedule, with no issue on failure either. Recommendation: decide when the item is built whether
   it covers that run too; no change now.
-- The row's "fail without telling anyone" can read as if both fail today; the last four `fuzz` runs
-  passed. Recommendation: "when the weekly `stable` or `fuzz` workflow fails, nothing in the
-  repository says so, ..."; wording only, not a blocker.
 
 ### Where to look
 
