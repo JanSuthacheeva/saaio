@@ -115,7 +115,7 @@ edits (rustfmt breaks it over four). No production code changes.
   warnings` fails today with `used assert! to check that a value is empty` at those eight places
   and passes after); on the pinned toolchain `cargo fmt --check`,
   `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` pass
-- [ ] Name this plan in CLAUDE.md's list of plans
+- [x] Name this plan in CLAUDE.md's list of plans
 - [ ] End-to-end: push the branch, `gh workflow run stable.yml --ref flow/stable-clippy`, and see
   both jobs green, the clippy and the test step each; if the test step fails on stable, stop and
   report it as its own bug
