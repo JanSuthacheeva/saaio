@@ -252,7 +252,8 @@ Stop, a turn's start typed, a busy Stop not delegated.
 - `adapter.rs`: the name, the shared methods' `Agy` arms, `output` per harness,
   `worker_instructions`.
 - Properties: `agy_hook` on generated payloads.
-- `tests/cli/hooks.rs`: the real binary with a scratch store.
+- `tests/cli/agy_hooks.rs` (a subject of its own; `hooks.rs` is past 900 lines): the real binary
+  with a scratch store.
 - Claude Code's and Codex's tests stay green unchanged.
 
 ## Assumptions
@@ -270,6 +271,9 @@ Stop, a turn's start typed, a busy Stop not delegated.
 
 ## Tasks
 
+The `Reply` and `hook.rs` tasks were built and committed together: the reply types have no caller
+before `hook.rs` uses them, and unused code fails the lint.
+
 - [x] Add the fixtures under `src/adapter/fixtures/agy/` (payloads for every table row, a
       subagent's payloads, the transcripts for answer, typed prompt, subagent out, subagent back
       and background command) with paths and ids replaced, and `README.md` mapping them and naming
@@ -285,11 +289,11 @@ Stop, a turn's start typed, a busy Stop not delegated.
 - [x] Add `agy::stop`, `answer`, `delegated_stop`, `failure` and `agy::turn`, with tests for a
       plain Stop, a continued Stop, a busy Stop with a subagent out, with a subagent back, with a
       background command, an ERROR Stop and an unreadable transcript
-- [ ] Add `Reply`, `Output`, `Adapter::output`, `Adapter::takes_instructions`, `agy::takes_instructions`
+- [x] Add `Reply`, `Output`, `Adapter::output`, `Adapter::takes_instructions`, `agy::takes_instructions`
       and `agy::reply`,
       with tests that each reply is JSON with agy's keys and that Claude Code and Codex wake as
       before
-- [ ] Restructure `hook.rs` into `run`, `handle`, `hook` returning `Reply`, `instructions` and
+- [x] Restructure `hook.rs` into `run`, `handle`, `hook` returning `Reply`, `instructions` and
       `document`, with tests in `tests/cli/hooks.rs`: a turn of a flow through `saaio hook agy`,
       a Stop with a queued message, SessionStart for a worker with a base, for the master and for
       a plain session, garbage on stdin and a wrong proof printing `{}`

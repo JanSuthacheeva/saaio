@@ -667,3 +667,34 @@ fn only_the_models_first_step_begins_a_turn() {
         assert_eq!(turn(&fixture(name), &reader), None, "{name}");
     }
 }
+
+#[test]
+fn only_the_conversations_own_session_start_takes_instructions() {
+    assert!(takes_instructions(&fixture("session_start")));
+    assert!(!takes_instructions(&fixture("subagent_session_start")));
+    assert!(!takes_instructions(&fixture("pre_invocation")));
+}
+
+#[test]
+fn every_reply_is_one_line_of_json_with_agys_keys() {
+    let parsed = |reply: &Reply| -> Value {
+        let line = super::reply(reply);
+        assert!(!line.contains('\n'), "{line}");
+        serde_json::from_str(&line).unwrap()
+    };
+    let news = "message from the saaio master:\n  say \"hi\" \\ now";
+
+    assert_eq!(super::reply(&Reply::Nothing), "{}");
+    assert_eq!(
+        parsed(&Reply::News(news.to_string())),
+        json!({ "decision": "continue", "reason": news })
+    );
+    assert_eq!(
+        parsed(&Reply::Instructions(
+            "You run as a worker.\nBe brief.".to_string()
+        )),
+        json!({ "injectSteps": [
+            { "systemMessage": { "systemMessage": "You run as a worker.\nBe brief." } }
+        ] })
+    );
+}

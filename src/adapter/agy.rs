@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::created_merge_request;
-use crate::adapter::{LineReader, Turn, cut, typed_skill};
+use crate::adapter::{LineReader, Reply, Turn, cut, typed_skill};
 use crate::event::{Choice, EventKind, Question};
 use crate::id::SessionId;
 use crate::workflow::{Phase, Workflow};
@@ -298,6 +298,25 @@ fn subagent(args: &Value) -> String {
         .find_map(|key| args[*key].as_str().filter(|value| !value.is_empty()))
         .unwrap_or("a subagent")
         .to_string()
+}
+
+/// The payload is the hook whose reply can carry the session's instructions: the SessionStart of
+/// the conversation itself, not of a subagent it started.
+pub fn takes_instructions(payload: &Value) -> bool {
+    event(payload) == "SessionStart" && !of_subagent(payload)
+}
+
+/// The one JSON line agy reads from a hook's stdout: `{}` for nothing, a Stop's news as the
+/// reason to continue, a SessionStart's instructions as a system message step.
+pub fn reply(reply: &Reply) -> String {
+    let json = match reply {
+        Reply::Nothing => json!({}),
+        Reply::News(news) => json!({ "decision": "continue", "reason": news }),
+        Reply::Instructions(text) => {
+            json!({ "injectSteps": [{ "systemMessage": { "systemMessage": text } }] })
+        }
+    };
+    json.to_string()
 }
 
 /// The hook event a payload names.

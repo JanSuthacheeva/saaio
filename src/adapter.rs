@@ -80,6 +80,27 @@ pub enum Approver {
     Reviewer,
 }
 
+/// What `saaio hook` hands back to the harness that ran it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reply {
+    Nothing,
+    /// News for the session, which goes on with it: a Stop's hand-over.
+    News(String),
+    /// The session's instructions, at its start.
+    Instructions(String),
+}
+
+/// How a reply reaches its harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    /// Nothing printed, exit 0.
+    Silent,
+    /// The news on stderr, exit 2: Claude Code and Codex.
+    Wake(String),
+    /// One JSON line on stdout, exit 0: agy.
+    Json(String),
+}
+
 /// A harness saaio observes through its own hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
@@ -278,6 +299,26 @@ impl Adapter {
             Adapter::ClaudeCode => claude_code::turn(payload),
             Adapter::Codex => codex::turn(payload),
             Adapter::Agy => agy::turn(payload, last_line),
+        }
+    }
+
+    /// How this harness takes a hook's reply. Claude Code and Codex wake on news (exit 2) and
+    /// read nothing else; agy reads one JSON object from every hook, `{}` when there is nothing
+    /// to say.
+    pub fn output(self, reply: &Reply) -> Output {
+        match (self, reply) {
+            (Adapter::Agy, reply) => Output::Json(agy::reply(reply)),
+            (Adapter::ClaudeCode | Adapter::Codex, Reply::News(news)) => Output::Wake(news.clone()),
+            (Adapter::ClaudeCode | Adapter::Codex, _) => Output::Silent,
+        }
+    }
+
+    /// The payload is the hook whose reply carries the session's instructions; never for a
+    /// harness that takes them as arguments (`instruct`).
+    pub fn takes_instructions(self, payload: &Value) -> bool {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => false,
+            Adapter::Agy => agy::takes_instructions(payload),
         }
     }
 
@@ -773,6 +814,45 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
         assert!(Adapter::ClaudeCode.hooks_failed_turn());
         assert!(Adapter::Agy.hooks_failed_turn());
         assert!(!Adapter::Codex.hooks_failed_turn());
+    }
+
+    #[test]
+    fn claude_code_and_codex_wake_on_news_and_print_nothing_else() {
+        for adapter in [Adapter::ClaudeCode, Adapter::Codex] {
+            assert_eq!(
+                adapter.output(&Reply::News("the master says go".to_string())),
+                Output::Wake("the master says go".to_string())
+            );
+            assert_eq!(adapter.output(&Reply::Nothing), Output::Silent);
+            assert_eq!(
+                adapter.output(&Reply::Instructions("be brief".to_string())),
+                Output::Silent
+            );
+            assert!(
+                !adapter
+                    .takes_instructions(&serde_json::json!({ "hook_event_name": "SessionStart" }))
+            );
+        }
+    }
+
+    #[test]
+    fn agy_reads_json_from_every_hook() {
+        for reply in [
+            Reply::Nothing,
+            Reply::News("go on".to_string()),
+            Reply::Instructions("be brief".to_string()),
+        ] {
+            let Output::Json(line) = Adapter::Agy.output(&reply) else {
+                panic!("{reply:?}");
+            };
+            assert_eq!(line, agy::reply(&reply));
+        }
+        let start = serde_json::json!({
+            "hookEventName": "SessionStart",
+            "conversationId": "a",
+            "rootConversationId": "a",
+        });
+        assert!(Adapter::Agy.takes_instructions(&start));
     }
 
     #[test]

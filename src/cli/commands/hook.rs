@@ -12,7 +12,8 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 
 use super::{of_own_repo, repo_dir, views};
-use crate::adapter::{Adapter, LineMatch, Turn};
+use crate::adapter::{Adapter, LineMatch, Output, Reply, Turn};
+use crate::cli::Env;
 use crate::cli::context::Context;
 use crate::cli::output::Document;
 use crate::config::Config;
@@ -25,6 +26,7 @@ use crate::identity;
 use crate::pause;
 use crate::processes;
 use crate::repo_config::RepoConfig;
+use crate::server::master;
 use crate::server_log;
 use crate::store::{Busy, Store, Waiter};
 use crate::tail;
@@ -35,7 +37,7 @@ use crate::workflow::Workflow;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// The harness: claude-code or codex
+    /// The harness: claude-code, codex or agy
     adapter: String,
 }
 
@@ -69,14 +71,35 @@ impl fmt::Display for Hooked {
     }
 }
 
-/// `saaio hook`: never prints to stdout (a hook's stdout can reach the model) and never fails (a
-/// failing hook shows the user a notice); what goes wrong goes to the store's server.log. A Stop
-/// that hands news over wakes the session with it (exit 2, the news on stderr).
+/// `saaio hook`: never fails (a failing hook shows the user a notice); what goes wrong goes to the
+/// store's server.log. For Claude Code and Codex it never prints to stdout (a hook's stdout can
+/// reach the model), and a Stop that hands news over wakes the session with it (exit 2, the news
+/// on stderr). agy alone gets stdout: it reads one JSON object from every hook and treats
+/// anything else as a broken hook, so it gets `{}` whatever went wrong, a Stop's news as its
+/// reason to continue and a SessionStart's instructions, always with exit 0.
 pub fn run(args: &Args, ctx: &Context) -> Document {
+    let reply = handle(args, ctx);
+    match Adapter::named(&args.adapter) {
+        Some(adapter) => document(adapter.output(&reply)),
+        None => Document::Silent,
+    }
+}
+
+/// An adapter's output as the document `main` prints.
+fn document(output: Output) -> Document {
+    match output {
+        Output::Silent => Document::Silent,
+        Output::Wake(news) => Document::Wake(news),
+        Output::Json(line) => Document::Json(line),
+    }
+}
+
+/// One hook event: reported, its tool call held while it must wait; what the harness gets back.
+fn handle(args: &Args, ctx: &Context) -> Reply {
     let cwd = std::env::current_dir().ok();
     // Without a store there is no server.log to say it in.
     let Ok(Some(store)) = ctx.env.store(cwd.as_deref()) else {
-        return Document::Silent;
+        return Reply::Nothing;
     };
     let hooked = match ctx.env.flow_id() {
         _ if ctx.env.is_master() => Hooked::Master,
@@ -89,7 +112,7 @@ pub fn run(args: &Args, ctx: &Context) -> Document {
                     ctx.clock,
                 )
                 .error(&format!("SAAIO_FLOW_ID {text:?} is no flow id"));
-                return Document::Silent;
+                return Reply::Nothing;
             };
             Hooked::Flow(id)
         }
@@ -103,36 +126,45 @@ pub fn run(args: &Args, ctx: &Context) -> Document {
     );
     if hooked.waiter().is_some() && ctx.env.key().is_none() {
         log.error("no SAAIO_PROOF: an earlier saaio server opened this pane; saaio --stop");
-        return Document::Silent;
+        return Reply::Nothing;
     }
     if let Some(claimed) = hooked.waiter()
         && !identity::proves(&store, &claimed, ctx.env.key())
     {
         log.error(&format!("SAAIO_PROOF does not prove {hooked}"));
-        return Document::Silent;
+        return Reply::Nothing;
     }
     // A broken config must not stop running workers from reporting; the server logs it, start and
     // ui say it loudly.
     let config = ctx.env.config().unwrap_or_else(|_| Config::builtin());
     let Some(adapter) = Adapter::named(&args.adapter) else {
         log.error(&format!("no adapter named {}", args.adapter));
-        return Document::Silent;
+        return Reply::Nothing;
     };
     let text = match read_event(std::io::stdin().lock()) {
         Ok(text) => text,
         Err(error) => {
             log.error(&format!("{error:#}"));
-            return Document::Silent;
+            return Reply::Nothing;
         }
     };
     let payload: Value = match serde_json::from_str(&text) {
         Ok(payload) => payload,
         Err(error) => {
             log.error(&format!("the event is not JSON: {error}"));
-            return Document::Silent;
+            return Reply::Nothing;
         }
     };
-    let news = hook(&store, &config, adapter, &hooked, &payload, &log, ctx.now());
+    let reply = hook(
+        &store,
+        &config,
+        adapter,
+        &hooked,
+        &payload,
+        &log,
+        ctx.env,
+        ctx.now(),
+    );
     if let Hooked::Flow(id) = hooked
         && adapter.before_tool(&payload)
     {
@@ -143,10 +175,7 @@ pub fn run(args: &Args, ctx: &Context) -> Document {
             wait_for_turn(&store, id, line, &log, ctx.clock);
         }
     }
-    match news {
-        Some(news) => Document::Wake(news),
-        None => Document::Silent,
-    }
+    reply
 }
 
 /// The most of an event saaio hook reads.
@@ -400,7 +429,12 @@ impl Log {
 }
 
 /// Translates one hook event and appends what changes the flow; marks the session busy or idle
-/// and, at the Stop of one that does not wake itself, takes the news it is handed.
+/// and, at the Stop of one that does not wake itself, takes the news it is handed; at the start
+/// of a session whose harness takes its instructions from a hook, hands them over.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one hook event with everything it reads; a struct would only rename the arguments"
+)]
 fn hook(
     store: &Store,
     config: &Config,
@@ -408,8 +442,9 @@ fn hook(
     hooked: &Hooked,
     payload: &Value,
     log: &Log,
+    env: &Env,
     now: u64,
-) -> Option<String> {
+) -> Reply {
     let last_line = |file: &Path, matches: &LineMatch| transcript_line(file, matches, log);
     let kinds = adapter.translate(
         payload,
@@ -417,7 +452,7 @@ fn hook(
         &last_line,
     );
     let waiter = match hooked {
-        Hooked::Nobody => return None,
+        Hooked::Nobody => return Reply::Nothing,
         Hooked::Master => {
             record_master_session(store, &kinds, log);
             record_master_turn(store, &kinds, log, now);
@@ -425,16 +460,23 @@ fn hook(
         }
         Hooked::Flow(id) => {
             if !report(store, *id, kinds, log, now) {
-                return None;
+                return Reply::Nothing;
             }
             Waiter::Flow(*id)
         }
     };
-    match adapter.turn(payload, &last_line)? {
-        Turn::Began => mark_busy(store, &waiter, log, Busy::Turn),
-        Turn::Idle => mark_busy(store, &waiter, log, Busy::Idle),
-        Turn::Ended if adapter.wakes_itself() => mark_busy(store, &waiter, log, Busy::Idle),
-        Turn::Ended => {
+    if adapter.takes_instructions(payload) {
+        return instructions(store, adapter, hooked, env, now)
+            .map_or(Reply::Nothing, Reply::Instructions);
+    }
+    match adapter.turn(payload, &last_line) {
+        None => {}
+        Some(Turn::Began) => mark_busy(store, &waiter, log, Busy::Turn),
+        Some(Turn::Idle) => mark_busy(store, &waiter, log, Busy::Idle),
+        Some(Turn::Ended) if adapter.wakes_itself() => {
+            mark_busy(store, &waiter, log, Busy::Idle);
+        }
+        Some(Turn::Ended) => {
             let wakes = !matches!(waiter, Waiter::Master) || config.master.wake;
             let news = if wakes {
                 hand_over(store, &waiter, log, now)
@@ -444,10 +486,38 @@ fn hook(
             if news.is_none() {
                 mark_busy(store, &waiter, log, Busy::Idle);
             }
-            return news;
+            return news.map_or(Reply::Nothing, Reply::News);
         }
     }
-    None
+    Reply::Nothing
+}
+
+/// What a session is told at its start, for a harness that takes it from a hook: a worker's
+/// `Adapter::worker_instructions` with its flow's base, the master's master.md beside config.toml
+/// (saaio's own text while the file is missing); nothing for a plain session, which is the
+/// user's own, and for nobody.
+fn instructions(
+    store: &Store,
+    adapter: Adapter,
+    hooked: &Hooked,
+    env: &Env,
+    now: u64,
+) -> Option<String> {
+    match hooked {
+        Hooked::Flow(id) => {
+            let events = store.events(*id).ok()?;
+            let flow = fold::fold(*id, &events, None, now)?;
+            let base = flow.workspace.as_ref().and_then(|w| w.base.as_deref());
+            (!flow.is_plain()).then(|| adapter.worker_instructions(base))
+        }
+        Hooked::Master => {
+            let written = env
+                .config_dir()
+                .and_then(|dir| std::fs::read_to_string(dir.join("master.md")).ok());
+            Some(written.unwrap_or_else(|| master::INSTRUCTIONS.text.to_string()))
+        }
+        Hooked::Nobody => None,
+    }
 }
 
 /// The last line of a session's transcript that `matches`; a read that fails goes to server.log
