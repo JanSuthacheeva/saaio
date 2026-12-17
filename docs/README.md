@@ -13,7 +13,7 @@
 | --- | --- |
 | [flows.md](flows.md) | flows, kinds, phases, states, guided and auto, the master, stacked flows, plain sessions, merge requests, hooks |
 | [configuration.md](configuration.md) | `config.toml`: your own workflow, every setting, kinds of flows, agents |
-| [agents.md](agents.md) | recommended worker permissions for Claude Code and Codex |
+| [agents.md](agents.md) | recommended worker permissions for Claude Code, Codex and Antigravity CLI |
 | [themes.md](themes.md) | `theme.toml`: built-in themes, every color, themes from other tools |
 | [repository.md](repository.md) | per repository: worktrees, trust, setup and teardown, slots and ports, Docker, pausing idle services, branch names, heavy commands one at a time |
 | [troubleshooting.md](troubleshooting.md) | where to look first, problems and fixes, reporting a bug |

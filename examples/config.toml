@@ -51,7 +51,8 @@
 # phases        one to four phases in order, each with the skills that start it. The UI shows
 #               them as a flow's steps. A flow whose skills match no phase still works. Its steps
 #               stay empty. A phase without skills starts with the flow's first turn.
-# skill         the skill the first prompt calls, as {skill}: /name in Claude Code, $name in Codex
+# skill         the skill the first prompt calls, as {skill}: /name in Claude Code and agy, $name
+#               in Codex
 # prompt        the first prompt. Unset, it's "{skill} {request}", or "{request}" without a skill.
 #               An agent's own prompt wins over it.
 # branch_types  the repo's branch types it means. The first one the repo's .saaio/config.toml
@@ -118,12 +119,12 @@
 #           prompt applies
 # resume    the command line that continues a session after a restart. Without it, the agent
 #           starts once and isn't resumed
-# adapter   "claude-code" or "codex", the harness whose hooks tell saaio what the agent is doing.
-#           Without it, the UI only shows whether the process is running.
+# adapter   "claude-code", "codex" or "agy", the harness whose hooks tell saaio what the agent is
+#           doing. Without it, the UI only shows whether the process is running.
 #
 # Placeholders: {id} is the flow's id for the session, {name} the flow's name, {request} what you
-# asked for, {prompt} the prompt above, {session} the session id the harness picked (Codex), and
-# {instructions} the path of master.md, the master's instructions.
+# asked for, {prompt} the prompt above, {session} the session id the harness picked (Codex,
+# agy), and {instructions} the path of master.md, the master's instructions.
 
 #[agents.claude]
 #command = ["claude", "-n", "{name}", "--session-id", "{id}", "{prompt}"]
@@ -134,6 +135,12 @@
 #command = ["codex", "{prompt}"]
 #resume = ["codex", "resume", "{session}"]
 #adapter = "codex"
+
+# Antigravity CLI. saaio writes its plugin to ~/.gemini/config/plugins/saaio when it opens one.
+#[agents.agy]
+#command = ["agy", "-i={prompt}"]
+#resume = ["agy", "--conversation", "{session}"]
+#adapter = "agy"
 
 # The master is Claude Code without a first prompt. saaio adds master.md to its instructions.
 #[agents.master]

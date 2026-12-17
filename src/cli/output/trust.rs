@@ -9,12 +9,12 @@ use crate::refusal::Refusal;
 use crate::workspace::hooks::Hook;
 
 /// The refusal of `saaio start` in `repo` before the person trusts it: the hooks saaio would run,
-/// and whether Codex would trust its worktrees.
-pub(crate) fn untrusted(repo: &Path, hooks: &[Hook], codex: bool) -> Failure {
+/// and the harness that would trust its worktrees.
+pub(crate) fn untrusted(repo: &Path, hooks: &[Hook], harness: Option<&str>) -> Failure {
     let repo = repo.display();
     Failure::refused(
         Refusal::Untrusted,
-        format!("{repo} is not trusted: {}", consequences(hooks, codex)),
+        format!("{repo} is not trusted: {}", consequences(hooks, harness)),
         [
             format!(
                 "Ask the person to read its .saaio scripts, then run `saaio trust` in {repo} in their terminal"
@@ -98,7 +98,7 @@ pub(crate) fn not_a_person(repo: &Path) -> Failure {
 }
 
 /// "saaio would run .saaio/setup and .saaio/teardown, and Codex would trust its worktrees".
-fn consequences(hooks: &[Hook], codex: bool) -> String {
+fn consequences(hooks: &[Hook], harness: Option<&str>) -> String {
     let scripts: Vec<String> = hooks
         .iter()
         .map(|hook| format!(".saaio/{}", hook.name()))
@@ -108,10 +108,10 @@ fn consequences(hooks: &[Hook], codex: bool) -> String {
         [one] => Some(format!("saaio would run {one}")),
         [rest @ .., last] => Some(format!("saaio would run {} and {last}", rest.join(", "))),
     };
-    match (run, codex) {
-        (Some(run), true) => format!("{run}, and Codex would trust its worktrees"),
-        (Some(run), false) => run,
-        (None, _) => "Codex would trust its worktrees".to_string(),
+    let trusts = harness.map(|harness| format!("{harness} would trust its worktrees"));
+    match (run, trusts) {
+        (Some(run), Some(trusts)) => format!("{run}, and {trusts}"),
+        (run, trusts) => run.or(trusts).unwrap_or_default(),
     }
 }
 
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn names_what_would_run_in_an_untrusted_repo() {
-        let failure = untrusted(Path::new("/shop"), &[Hook::Setup, Hook::Teardown], false);
+        let failure = untrusted(Path::new("/shop"), &[Hook::Setup, Hook::Teardown], None);
 
         assert_eq!(
             failure.message,
@@ -137,15 +137,15 @@ mod tests {
             untrusted(
                 Path::new("/shop"),
                 &[Hook::Setup, Hook::Pause, Hook::Resume],
-                true
+                Some("Codex")
             )
             .message,
             "/shop is not trusted: saaio would run .saaio/setup, .saaio/pause and .saaio/resume, \
              and Codex would trust its worktrees"
         );
         assert_eq!(
-            untrusted(Path::new("/shop"), &[], true).message,
-            "/shop is not trusted: Codex would trust its worktrees"
+            untrusted(Path::new("/shop"), &[], Some("agy")).message,
+            "/shop is not trusted: agy would trust its worktrees"
         );
     }
 }

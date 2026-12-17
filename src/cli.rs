@@ -68,7 +68,7 @@ enum Command {
     BugReport,
     /// Print the completion script for a shell
     Completions(completions::Args),
-    /// Let saaio run a repository's .saaio scripts and Codex trust its worktrees; --revoke, --list
+    /// Let saaio run a repository's .saaio scripts, and Codex and agy trust its worktrees; --revoke, --list
     Trust(trust::Args),
     /// Install the latest release over this binary, or the release --version names
     Update(update::Args),

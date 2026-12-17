@@ -25,7 +25,9 @@ impl Server {
     /// Keeps the pane's last report and acts on the change from the one before: a failed turn in
     /// a harness that does not hook it, a dialog before a worker's first turn.
     pub(super) fn program_status(&mut self, key: &PaneKey, status: Option<Report>) {
-        let before = std::mem::replace(&mut self.pane_mut(key).status, status);
+        let pane = self.pane_mut(key);
+        pane.rested |= status.as_ref().is_some_and(Report::at_rest);
+        let before = std::mem::replace(&mut pane.status, status);
         let after = self.pane(key).status.clone();
         let (before, after) = (before.as_ref(), after.as_ref());
         let adapter = self.pane(key).adapter;
@@ -181,7 +183,8 @@ fn failed_turn(
 }
 
 /// True when `after` is a dialog a worker in a harness saaio hooks shows before its first turn
-/// (`began` false): blocked, not blocked before, its flow working.
+/// (`began` false): blocked, not blocked before, its flow working; a report the harness sends at
+/// every start (`Adapter::holds_start`) counts as neither.
 fn blocked_at_start(
     before: Option<&Report>,
     after: Option<&Report>,
@@ -189,10 +192,14 @@ fn blocked_at_start(
     flow: Option<&FlowView>,
     began: bool,
 ) -> bool {
-    adapter.is_some()
-        && !began
-        && before.is_none_or(|report| report.status != Status::Blocked)
-        && after.is_some_and(|report| report.status == Status::Blocked)
+    let Some(adapter) = adapter else {
+        return false;
+    };
+    let holds =
+        |report: &Report| report.status == Status::Blocked && adapter.holds_start(report.need);
+    !began
+        && !before.is_some_and(holds)
+        && after.is_some_and(holds)
         && flow.is_some_and(|flow| !flow.is_plain() && flow.state == State::Working)
 }
 
@@ -423,6 +430,26 @@ mod tests {
             Some(&starting()),
             false
         ));
+    }
+
+    #[test]
+    fn agys_sign_in_report_at_every_start_holds_nothing_but_a_dialog_after_it_does() {
+        let sign_in = Report {
+            need: Some(Need::Auth),
+            ..blocked()
+        };
+        let trust = Report {
+            need: Some(Need::Permission),
+            ..blocked()
+        };
+        let holds = |before: Option<&Report>, after: &Report, adapter| {
+            blocked_at_start(before, Some(after), Some(adapter), Some(&starting()), false)
+        };
+
+        assert!(!holds(None, &sign_in, Adapter::Agy));
+        assert!(holds(Some(&sign_in), &trust, Adapter::Agy));
+        assert!(!holds(Some(&trust), &trust, Adapter::Agy), "said once");
+        assert!(holds(None, &sign_in, Adapter::Codex));
     }
 
     #[test]

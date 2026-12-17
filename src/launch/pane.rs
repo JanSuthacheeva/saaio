@@ -104,7 +104,7 @@ pub fn resume_argv(
 /// resumes by the one its hooks reported, and starts again when it never reported one (it had no
 /// turn); a Claude Code worker's session is named after its flow. It starts again too when its
 /// harness kept no `conversation` to resume (Claude Code stopped before its first message, on its
-/// folder-trust question). Codex trusts the folder only when the person `trusted` its repository.
+/// folder-trust question). Codex and agy trust the folder only when the person `trusted` its repository.
 /// A resumed worker reads this launch's instructions when its harness's `version` allows it.
 /// None when the flow has no workspace, or must resume and the agent has no resume template.
 pub fn worker_spec(
@@ -135,6 +135,7 @@ pub fn worker_spec(
     };
     let mut vars = worker_env(flow, space, env);
     if let Some(adapter) = agent.adapter {
+        vars.extend(adapter.pane_env(&env.flow_exe));
         let folder = trusted.then_some(Path::new(&space.path));
         let mut wiring = if flow.is_plain() {
             adapter.plain_wiring(&env.flow_exe, folder)
@@ -747,6 +748,48 @@ mod tests {
             "{:?}",
             untrusted.argv
         );
+    }
+
+    #[test]
+    fn opens_agy_with_its_prompt_trust_and_the_binary_its_plugin_runs() {
+        let agents = crate::config::builtin_agents();
+        let agy = &agents["agy"];
+        let env = LaunchEnv {
+            flow_exe: PathBuf::from("/bin/saaio"),
+            ..LaunchEnv::default()
+        };
+        let spec =
+            |flow: &FlowView, kept: bool| worker_spec(flow, agy, &env, true, kept, None).unwrap();
+        let trust = crate::adapter::Adapter::Agy.plain_wiring(
+            Path::new("/bin/saaio"),
+            Some(Path::new("/repo/.saaio/worktrees/shop-217")),
+        );
+        let with_trust = |rest: &[&str]| {
+            let mut argv = strings(&["agy"]);
+            argv.extend(trust.clone());
+            argv.extend(strings(rest));
+            argv
+        };
+        let prompt = "-i=/ship-feature SHOP-217 add CSV export";
+        let ran = codex_worker(Some(HOSTED), Some(session()));
+        let mut plain = codex_worker(None, None);
+        plain.mode = Mode::Plain;
+
+        let fresh = spec(&codex_worker(None, None), true);
+        assert_eq!(fresh.argv, with_trust(&[prompt]));
+        let resumed = spec(&ran, true);
+        assert_eq!(resumed.argv, with_trust(&["--conversation", SESSION]));
+        let gone = spec(&ran, false);
+        assert_eq!(gone.argv, with_trust(&[prompt]), "its conversation is gone");
+        assert!(gone.unresumed);
+        let plain = spec(&plain, true);
+        assert_eq!(plain.argv, with_trust(&["-i="]));
+        for spec in [fresh, resumed, plain] {
+            assert!(
+                spec.env
+                    .contains(&("SAAIO_EXE".to_string(), "/bin/saaio".to_string()))
+            );
+        }
     }
 
     fn scratch(window: Option<&str>) -> FlowView {

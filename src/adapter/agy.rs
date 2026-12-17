@@ -1,12 +1,14 @@
-//! Antigravity CLI's (agy's) hook events -> flow events, and the replies it reads (pure)
+//! Antigravity CLI's (agy's) global plugin and launch arguments, its hook events -> flow events, and
+//! the replies it reads (pure)
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::created_merge_request;
 use crate::adapter::{LineReader, Reply, Turn, cut, typed_skill};
+use crate::default_file::DefaultFile;
 use crate::event::{Choice, EventKind, Question};
 use crate::id::SessionId;
 use crate::workflow::{Phase, Workflow};
@@ -21,6 +23,43 @@ const SUBAGENT: &str = "invoke_subagent";
 const READ: &str = "read_file";
 /// The tools that change a file, as hooks see them.
 const WRITES: [&str; 2] = ["write_file", "edit_file"];
+
+/// What makes agy load the folder it is in as the plugin `saaio`.
+const MANIFEST: DefaultFile = DefaultFile {
+    text: include_str!("agy/plugin.json"),
+    earlier: &[],
+};
+/// The plugin's hooks: `$SAAIO_EXE hook agy` in a session saaio started, else `{}`; also `{}` in an
+/// agy that session's shell tool runs, which sets $ANTIGRAVITY_AGENT. A PreToolUse may last as long
+/// as it waits for services to come back (hook::RESUME_WAIT) and a turn (hook::TURN_WAIT).
+const HOOKS: DefaultFile = DefaultFile {
+    text: include_str!("agy/hooks.json"),
+    earlier: &[],
+};
+
+/// The global plugin's files in agy's home (~/.gemini): agy takes hooks from no argument.
+pub fn plugin(gemini_home: &Path) -> Vec<(PathBuf, DefaultFile)> {
+    let folder = gemini_home.join("config/plugins/saaio");
+    vec![
+        (folder.join("plugin.json"), MANIFEST),
+        (folder.join("hooks.json"), HOOKS),
+    ]
+}
+
+/// The environment the plugin's hooks need: this binary, and no $ANTIGRAVITY_AGENT left from an agy
+/// whose shell tool started saaio.
+pub fn pane_env(flow_exe: &Path) -> Vec<(String, String)> {
+    vec![
+        ("SAAIO_EXE".to_string(), flow_exe.display().to_string()),
+        ("ANTIGRAVITY_AGENT".to_string(), String::new()),
+    ]
+}
+
+/// The arguments that make agy trust one folder for this session, without changing its settings.
+pub fn trusted_folder(folder: &Path) -> Vec<String> {
+    let settings = json!({ "trustedWorkspaces": [folder.display().to_string()] });
+    vec!["--settings".to_string(), settings.to_string()]
+}
 
 /// The flow events one agy hook payload means: first the session it runs in, then what it did.
 /// A subagent runs every hook itself; its payloads say nothing about the worker. `last_line`

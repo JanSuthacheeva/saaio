@@ -1,4 +1,4 @@
-//! `Trust`: the repositories whose hooks saaio runs and whose worktrees Codex trusts
+//! `Trust`: the repositories whose hooks saaio runs and whose worktrees Codex and agy trust
 
 use std::ffi::OsStr;
 use std::fs;

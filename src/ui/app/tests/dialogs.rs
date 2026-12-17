@@ -419,7 +419,7 @@ fn asks_the_person_to_trust_a_repository_before_its_first_flow() {
     let [Effect::Run(job @ Job::Start(form))] = &effects[..] else {
         panic!("expected a start: {effects:?}");
     };
-    let refusal = trust::untrusted(Path::new("/Users/jan/projects/shop"), &[Hook::Setup], false);
+    let refusal = trust::untrusted(Path::new("/Users/jan/projects/shop"), &[Hook::Setup], None);
 
     app.on_ran(job.clone(), printed(&refusal));
 

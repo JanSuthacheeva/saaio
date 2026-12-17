@@ -10,7 +10,8 @@ Nothing in progress.
 
 | Item | Today | Planned |
 | --- | --- | --- |
-| More agents | Claude Code and Codex are followed through their hooks | other harnesses followed the same way |
+| More agents | Claude Code, Codex and Antigravity CLI are followed through their hooks | other harnesses followed the same way |
+| Antigravity CLI dialogs, Esc and transcript | a permission prompt in an agy worker's pane and an Esc do not show: the flow looks working until its next event. The peek shows no agy transcript, and a resumed agy session keeps the instructions of its first launch. | permission prompts and an interrupted turn show as they do for Codex, and the peek reads agy's transcript |
 | Every subagent in the sidebar | a Claude Code worker whose turn ended beside its background subagents shows `delegated` with their names; while its turn runs it looks working, and a Codex worker's subagents do not show. | the sidebar counts every running subagent, the board lists their tasks |
 | Working across repositories | each repository has its own UI. In one store shared through `SAAIO_HOME`, the new-flow dialog starts flows in the repository of the session in view. | pick the repository in the dialog, sidebar and board show each flow's repository, `saaio start --repo <path>` |
 | Codex changes going back to implement | a Codex worker asked for another change after the review stays at review: saaio does not see the files it changes, only a skill read moves it | Codex's file changes take its flow back to implement, as Claude Code's do |
@@ -33,7 +34,7 @@ Nothing in progress.
 | --- | --- | --- |
 | Flow names in shell completions | `saaio completions` completes commands, options and their values | `saaio send`, `saaio status` and `saaio remove` complete the names of the flows in the store, once clap_complete's completion through the binary is stable |
 | The master asks a worker | no command for it | `saaio ask` puts the master's question to a worker and returns the answer, without waiting on the user |
-| Task counts and an end event for Codex | a Codex flow shows no task counts and is ended from the UI or with `saaio remove` | both, as for Claude Code |
+| Task counts and an end event for Codex and agy | a Codex or agy flow shows no task counts and is ended from the UI or with `saaio remove` | both, as for Claude Code |
 | Parts in a flow | a flow has one merge request and walks its phases once, so a ticket split into stacked merge requests shows every step done after the first | a plan declares its parts. Implement, review and merge request repeat for each, `saaio report merge-request` adds to a list of merge requests, and status shows `part 2 of 3`. |
 | Screen reading as a fallback to hooks | saaio learns a worker's state only from its harness's hooks, so what they do not report goes unseen: a dialog or permission prompt open right now, or that a worker is held at a login screen (it shows only as waiting, 30 seconds after launch; Codex 0.172 and Claude Code report their other dialogs at once) | the pane's screen, which saaio already emulates, fills those gaps and nothing more. Hooks stay the source of truth, since a screen pattern breaks silently when a harness changes its look. |
 | A machine-wide limit on heavy commands | heavy commands take turns within one project ([repository.md](docs/repository.md#heavy-commands)); two projects can each run one at once | `[exclusive] scope = "machine"` and a `limit` in your config.toml, so at most that many heavy runs share the machine across every project |

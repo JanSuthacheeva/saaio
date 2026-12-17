@@ -1,0 +1,56 @@
+{
+  "saaio": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+            "timeout": 1980
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "[ -n \"$SAAIO_PROOF\" ] && [ -n \"$SAAIO_EXE\" ] && [ -z \"$ANTIGRAVITY_AGENT\" ] && exec \"$SAAIO_EXE\" hook agy || echo '{}'",
+        "timeout": 10
+      }
+    ]
+  }
+}

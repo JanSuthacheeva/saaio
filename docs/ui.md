@@ -119,7 +119,7 @@ and press `enter`:
 │▌ ╰──────────────────────────────────────────────────────────────────────╯  │
 │                                                                            │
 │  kind    (•) feature   ( ) fix   ( ) research                              │
-│  agent   (•) claude   ( ) codex                                            │
+│  agent   (•) claude   ( ) agy   ( ) codex                                  │
 │  base    main (checked out)                                                │
 │  mode    ( ) auto   (•) guided   ( ) plain    guided stops at every phase  │
 │  creates a branch, a worktree and a slot                                   │
@@ -401,7 +401,7 @@ The UI only warns: `saaio --stop` ends every session, so you choose when
 ## After a crash or a reboot
 
 A crash or a reboot does not cost you your flows. The next `saaio` restarts the server and resumes
-the master and every unfinished worker in its conversation (`claude --resume`, `codex resume`). After a
+the master and every unfinished worker in its conversation (`claude --resume`, `codex resume`, `agy --conversation`). After a
 stop, the master starts a new conversation, and the workers still resume. A Claude Code session
 that never got a message, stopped on its folder-trust question for example, has no conversation
 to resume and starts fresh instead.

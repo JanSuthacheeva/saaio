@@ -103,17 +103,25 @@ For the peek, saaio reads a worker's transcript where its harness keeps it:
 | `~/.codex/sessions/...` (or under `$CODEX_HOME`) | a Codex worker's transcript, the one its hooks name, for the peek. A file elsewhere is not read. |
 
 saaio writes nothing to `~/.claude` or `~/.codex`: its hooks are passed on each agent's command
-line.
+line. Before it resumes an agy session, it looks whether agy still has the conversation, in
+`~/.gemini/antigravity-cli/conversations`.
+
+## Written elsewhere
+
+| File | Purpose |
+| --- | --- |
+| `~/.gemini/config/plugins/saaio/plugin.json`, `hooks.json` | saaio's plugin for Antigravity CLI, written when saaio opens an agy session. It does nothing in a session saaio did not open ([agents.md](agents.md#the-plugin)). |
 
 ## Removing saaio
 
-Since saaio installs nothing into your agents, removing it is a matter of stopping it and deleting
-its folders:
+saaio installs nothing into your agents except its agy plugin. Removing it is a matter of stopping
+it and deleting its folders:
 
 ```sh
 saaio --stop      # end the server and every session
 saaio clear       # or saaio remove <name>, for flows whose worktrees you want gone
 rm ~/.local/bin/saaio    # or cargo uninstall saaio, when built from source
 rm -rf ~/.config/saaio ~/.local/state/saaio   # and any SAAIO_HOME you used
+rm -rf ~/.gemini/config/plugins/saaio   # if you ran agy in saaio
 # and a completion script you saved, such as ~/.zfunc/_saaio
 ```

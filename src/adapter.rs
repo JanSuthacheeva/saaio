@@ -7,14 +7,16 @@ pub mod claude_code;
 pub mod codex;
 pub mod transcript;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
+use crate::program_status::Need;
 use crate::workflow::Workflow;
 
 /// The longest text an adapter puts into an event: a question, a reason, a description.
@@ -49,7 +51,7 @@ working on that skill. Never read workflow skills ahead, even in separate comman
 observes the SKILL.md read to start the configured phase; a command reading several phase \
 skills at once changes no phase.";
 
-/// What a fresh Codex master is asked first, so its first turn runs at once.
+/// What a fresh Codex or agy master is asked first, so its first turn runs at once.
 pub const MASTER_OPENING: &str = "saaio just started you. Run `saaio status` and say in one line \
 what needs the user, if anything.";
 
@@ -101,6 +103,15 @@ pub enum Output {
     Json(String),
 }
 
+/// Where the harnesses keep their own files.
+#[derive(Debug, Clone, Default)]
+pub struct Homes {
+    /// Claude Code's: $CLAUDE_CONFIG_DIR, else ~/.claude.
+    pub claude: PathBuf,
+    /// agy's: ~/.gemini.
+    pub gemini: PathBuf,
+}
+
 /// A harness saaio observes through its own hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
@@ -133,9 +144,9 @@ impl Adapter {
 
     /// The arguments that make the harness report to `<flow_exe> hook <name>` and wait for the
     /// master's messages, inserted right after the program in the agent's argv, fresh and resumed;
-    /// with `trusted`, Codex trusts that folder (else it asks in its pane); with `base`, the worker
-    /// is told its merge request targets it. Nothing for agy, whose hooks are no arguments and
-    /// whose instructions its SessionStart hook hands over.
+    /// with `trusted`, Codex and agy trust that folder (else they ask in their pane); with `base`,
+    /// the worker is told its merge request targets it. For agy only the trust: its hooks are its
+    /// plugin's (`files`), and its SessionStart hook hands the instructions over.
     pub fn wiring(
         self,
         flow_exe: &Path,
@@ -153,7 +164,7 @@ impl Adapter {
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
                 .chain(self.instruct(&instructions))
                 .collect(),
-            Adapter::Agy => Vec::new(),
+            Adapter::Agy => trusted.map(agy::trusted_folder).unwrap_or_default(),
         }
     }
 
@@ -178,8 +189,7 @@ impl Adapter {
     }
 
     /// The arguments that make a plain session report to `<flow_exe> hook <name>`: no master
-    /// waiter, no worker prompt, since it is the user's own; `trusted` as for `wiring`. Nothing for
-    /// agy.
+    /// waiter, no worker prompt, since it is the user's own; `trusted` as for `wiring`.
     pub fn plain_wiring(self, flow_exe: &Path, trusted: Option<&Path>) -> Vec<String> {
         match self {
             Adapter::ClaudeCode => vec![
@@ -190,7 +200,7 @@ impl Adapter {
                 .into_iter()
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
                 .collect(),
-            Adapter::Agy => Vec::new(),
+            Adapter::Agy => trusted.map(agy::trusted_folder).unwrap_or_default(),
         }
     }
 
@@ -236,13 +246,33 @@ impl Adapter {
         }
     }
 
+    /// The environment the harness's hooks need in every pane, a plain session's too: agy's plugin
+    /// runs the binary it names.
+    pub fn pane_env(self, flow_exe: &Path) -> Vec<(String, String)> {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => Vec::new(),
+            Adapter::Agy => agy::pane_env(flow_exe),
+        }
+    }
+
+    /// The files the harness needs on disk before it starts, for hooks it takes from no argument:
+    /// agy's global plugin.
+    pub fn files(self, homes: &Homes) -> Vec<(PathBuf, DefaultFile)> {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => Vec::new(),
+            Adapter::Agy => agy::plugin(&homes.gemini),
+        }
+    }
+
     /// True when the harness keeps a conversation `session` can resume. Claude Code: its transcript
     /// exists, which it writes only once the first message is sent. Codex: always, since a Codex
-    /// session resumes only by the one its hooks recorded at its first turn; agy likewise.
-    pub fn conversation(self, claude_home: &Path, session: SessionId) -> bool {
+    /// session resumes only by the one its hooks recorded at its first turn. agy: its database
+    /// exists, since agy opens an empty conversation for one it does not know.
+    pub fn conversation(self, homes: &Homes, session: SessionId) -> bool {
         match self {
-            Adapter::ClaudeCode => transcript::claude_code_kept(claude_home, session),
-            Adapter::Codex | Adapter::Agy => true,
+            Adapter::ClaudeCode => transcript::claude_code_kept(&homes.claude, session),
+            Adapter::Codex => true,
+            Adapter::Agy => transcript::agy_kept(&homes.gemini, session),
         }
     }
 
@@ -260,9 +290,8 @@ impl Adapter {
     /// `saaio wait --master` waiter; Codex's record its session and hand news over at Stop) and
     /// its instructions; and,
     /// when it starts `fresh`, an opening prompt for a harness that hears of news only after its
-    /// first turn (Codex: before it, its pane may still show a trust prompt, so saaio types nothing).
-    /// Resumed, it reads these instructions where its harness's `version` allows it. agy's is its
-    /// agent's unchanged: its hooks are no arguments.
+    /// first turn (Codex, agy: before it, the pane may still show a trust prompt, so saaio types
+    /// nothing). Resumed, it reads these instructions where its harness's `version` allows it.
     pub fn wire_master(
         self,
         mut argv: Vec<String>,
@@ -285,8 +314,13 @@ impl Adapter {
         }
         let at = 1.min(argv.len());
         argv.splice(at..at, wiring);
-        if fresh && self == Adapter::Codex {
-            argv.push(MASTER_OPENING.to_string());
+        if fresh {
+            match self {
+                Adapter::ClaudeCode => {}
+                Adapter::Codex => argv.push(MASTER_OPENING.to_string()),
+                // The last -i wins over the empty one the agent's command may hold.
+                Adapter::Agy => argv.extend(["-i".to_string(), MASTER_OPENING.to_string()]),
+            }
         }
         argv
     }
@@ -310,6 +344,31 @@ impl Adapter {
             (Adapter::Agy, reply) => Output::Json(agy::reply(reply)),
             (Adapter::ClaudeCode | Adapter::Codex, Reply::News(news)) => Output::Wake(news.clone()),
             (Adapter::ClaudeCode | Adapter::Codex, _) => Output::Silent,
+        }
+    }
+
+    /// True when a report that needs `need` at a session's start holds it there; false for agy's
+    /// sign-in, which it reports for a moment at every start while it reads its key. One that lasts
+    /// ends as a stalled start.
+    pub fn holds_start(self, need: Option<Need>) -> bool {
+        !(self == Adapter::Agy && need == Some(Need::Auth))
+    }
+
+    /// True when the harness reports it is at its prompt at every start (OSC 7501) and loses what
+    /// is typed before: agy.
+    pub fn reports_prompt(self) -> bool {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => false,
+            Adapter::Agy => true,
+        }
+    }
+
+    /// The harness's name when it trusts a folder only as saaio tells it at a launch (`wiring`).
+    pub fn trusts_worktrees(self) -> Option<&'static str> {
+        match self {
+            Adapter::ClaudeCode => None,
+            Adapter::Codex => Some("Codex"),
+            Adapter::Agy => Some("agy"),
         }
     }
 
@@ -529,32 +588,51 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     }
 
     #[test]
-    fn agy_takes_no_arguments_until_saaio_launches_it() {
+    fn agy_takes_only_its_folders_trust_as_arguments_and_the_rest_from_its_plugin() {
         let exe = Path::new("/bin/saaio");
-        let folder = Path::new("/worktree");
-        let current = semver::Version::new(1, 5, 30);
-        let argv = vec!["agy".to_string(), "-i".to_string()];
+        let folder = Path::new("/work \"tree\"");
+        let current = semver::Version::new(1, 5, 31);
 
+        let worker = Adapter::Agy.wiring(exe, Some(folder), Some("main"));
+        assert_eq!(worker[0], "--settings");
+        let settings: Value = serde_json::from_str(&worker[1]).unwrap();
+        assert_eq!(
+            settings,
+            serde_json::json!({ "trustedWorkspaces": ["/work \"tree\""] })
+        );
+        assert_eq!(worker.len(), 2);
+        assert_eq!(Adapter::Agy.plain_wiring(exe, Some(folder)), worker);
         let none = Vec::<String>::new();
-        assert_eq!(Adapter::Agy.wiring(exe, Some(folder), Some("main")), none);
-        assert_eq!(Adapter::Agy.plain_wiring(exe, Some(folder)), none);
+        assert_eq!(Adapter::Agy.wiring(exe, None, None), none);
+        assert_eq!(Adapter::Agy.plain_wiring(exe, None), none);
         assert_eq!(Adapter::Agy.resume_wiring(Some(&current)), none);
         assert_eq!(Adapter::Agy.instruct("be brief"), none);
         assert_eq!(Adapter::Agy.waiter_env(), vec![]);
-        for fresh in [true, false] {
-            assert_eq!(
-                Adapter::Agy.wire_master(argv.clone(), exe, "md", fresh, Some(&current)),
-                argv
-            );
-        }
+        assert_eq!(
+            Adapter::Agy.pane_env(exe),
+            [("SAAIO_EXE", "/bin/saaio"), ("ANTIGRAVITY_AGENT", "")]
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+        );
+        assert_eq!(Adapter::Codex.pane_env(exe), vec![]);
         assert!(!Adapter::Agy.wakes_itself());
-        assert!(Adapter::Agy.conversation(
-            Path::new("/nowhere"),
-            SessionId::parse("0a910000-0000-4000-8000-000000000001").unwrap()
-        ));
         assert_eq!(
             Adapter::Agy.turn_error(Path::new("/nowhere"), |_, _| Some("x".to_string())),
             None
+        );
+    }
+
+    #[test]
+    fn opens_a_fresh_agy_master_with_a_first_prompt() {
+        let exe = Path::new("/bin/saaio");
+        let argv = || vec!["agy".to_string(), "-i=".to_string()];
+
+        assert_eq!(
+            Adapter::Agy.wire_master(argv(), exe, "md", true, None),
+            ["agy", "-i=", "-i", MASTER_OPENING]
+        );
+        assert_eq!(
+            Adapter::Agy.wire_master(argv(), exe, "md", false, None),
+            argv()
         );
     }
 

@@ -42,6 +42,7 @@ use signal_hook::iterator::exfiltrator::WithOrigin;
 use signal_hook::iterator::{Handle, SignalsInfo};
 use signal_hook::low_level::signal_name;
 
+use crate::adapter::Homes;
 use crate::binaries::BUILD;
 use crate::config::watch::ConfigWatch;
 use crate::config::{self, Config};
@@ -94,10 +95,10 @@ pub struct ServerPaths {
     pub theme: Option<PathBuf>,
     /// The folder a new master opens in.
     pub cwd: PathBuf,
-    /// The repositories whose hooks run and whose worktrees Codex trusts; None trusts none.
+    /// The repositories whose hooks run and whose worktrees Codex and agy trust; None trusts none.
     pub trust: Option<Trust>,
-    /// Claude Code's home, where it keeps the transcripts a resume needs.
-    pub claude_home: PathBuf,
+    /// The harnesses' homes: where they keep the conversations a resume needs, and agy its plugin.
+    pub homes: Homes,
 }
 
 pub(super) type ConnId = u64;
@@ -186,7 +187,7 @@ struct Server {
     /// The flows whose services a pause or resume runs for.
     pauses: PauseWatch,
     trust: Option<Trust>,
-    claude_home: PathBuf,
+    homes: Homes,
     /// server.log beside the socket while stderr writes to it, as in a server ensure_server
     /// started; None for one run in a terminal.
     log: Option<PathBuf>,
@@ -272,7 +273,7 @@ pub fn run(
         forges: ForgeWatch::default(),
         pauses: PauseWatch::default(),
         trust: paths.trust.clone(),
-        claude_home: paths.claude_home.clone(),
+        homes: paths.homes.clone(),
         log,
     };
     server.open_master(start);

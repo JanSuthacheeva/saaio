@@ -167,7 +167,7 @@ Each entry of `flows` holds everything saaio knows about one flow:
 | `changedAt` | number | when its state, phase, blocker or idle note last changed, or its merge request closed |
 | `workspace` | object or null | where its worker runs. Null for a flow made with `saaio new`. See [Workspace](#workspace). |
 | `answer` | string or null | the worker's last turn's closing message, as its harness reported it, up to 4000 characters |
-| `session` | object or null | `{ "id", "transcript" }`: the session id the harness picked and the path of its transcript (`transcript` may be null). Set for Codex, which picks its own id. Null for Claude Code, which uses the flow's. |
+| `session` | object or null | `{ "id", "transcript" }`: the session id the harness picked and the path of its transcript (`transcript` may be null). Set for Codex and agy, which pick their own id. Null for Claude Code, which uses the flow's. |
 | `questions` | array | the questions of the dialog a `waiting` flow shows. Empty when it waits on none. See [Questions](#questions). |
 | `permission` | boolean | the flow is `waiting` on a permission prompt in its pane; `blocker` names the tool call. A Codex request counts once it is `waiting`, three seconds in. |
 | `services` | object or null | where the flow's services stand. Null until saaio first pauses them. See [Services](#services). |
