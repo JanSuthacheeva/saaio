@@ -508,24 +508,26 @@ and the master `master.md`. A worker trusts its own worktree for that launch onc
 | --- | --- |
 | a prompt | `working`, and the phase of a typed `/skill` |
 | a read of a configured phase skill's `SKILL.md` | that skill's phase |
-| a subagent (`invoke_subagent`) | `delegated <its task>`, until its report wakes the main agent |
+| a subagent (`invoke_subagent`) | `delegated <its task>`, until its report wakes the main agent, or agy says that it failed or ended without one |
+| a permission dialog, a subagent's included | `waiting permission: Approve Bash: touch notes.txt`, until you answer it |
 | a question (`ask_question`) | `waiting <the question>` |
 | a tool finishing | `working`. A changed file can take the flow [back to implement](#going-back-to-implement). A merge request, as for Claude Code. |
 | the end of a turn | as for Claude Code |
+| Esc, or a permission you refuse | `idle interrupted` |
 | a turn that failed | `blocked turn failed: <agy's error>` |
 | the folder trust dialog before the first turn | `waiting a permission dialog holds this worker` |
 | no first turn 30 seconds after launch, such as at its sign-in | as for Claude Code |
 
+agy runs no hook for a permission dialog, an Esc or a turn that fails before its first step. It
+reports in its pane's output where it stands (OSC 7501), and saaio reads those from there.
+
 A few more differences from Claude Code:
 
-- A permission prompt and an Esc are not reported, so the flow shows `working` until the next
-  event.
 - A resumed session keeps the instructions of its first launch: a stacked worker whose base
   merged is not told its new base, and the master does not read a changed `master.md`. A master
   started fresh does.
 - There is no plan-progress tool, so no task counts, and no `/exit` event: end the flow from the
   UI or with `saaio remove`.
-- The peek shows no agy transcript yet.
 
 ### Other agents and subagents
 

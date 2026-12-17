@@ -31,7 +31,7 @@ ship-feature orchestrator skill (planned there, not written yet; see its plan pa
 | 9 | Themes: theme.toml with extends (terminal, flow, flow-light, themes/<name>.toml), reloaded live; a Noctalia template in dotfiles-v2 | this repo, `src/ui/theme.rs`, `src/ui/theme_file.rs` | **built**, plan `.claude/plans/plan-flow-theme.md`, pages `docs/design/theme-*.html`. each key is checked against its own table (plan `.claude/plans/plan-flow-strict-theme-sections.md`); `[glyphs]` from the design is rejected until it is built |
 | 10 | Branch names after a repo's convention: `.flow/config.toml` `[branch] name`/`types`, `flow start --type`, a type row in the new-flow dialog | this repo, `src/branching.rs` | **built**, plan `.claude/plans/plan-flow-branch-names.md`, page `docs/design/branch-implementation.html` |
 | 11 | Codex as a second harness, for workers and the master | this repo, `src/adapter/codex.rs`, `src/server/news.rs` | **built**, plan `.claude/plans/plan-flow-codex.md`, pages `docs/design/codex-approaches.html`, `docs/design/codex-implementation.html` |
-| 13 | Antigravity CLI (agy) as a third harness, for workers, the master and plain sessions | this repo, `src/adapter/agy.rs` | hooks and launch **built**, plans `.claude/plans/plan-flow-agy-hooks.md`, `.claude/plans/plan-flow-agy-launch.md`; its dialogs, Esc and peek are flow agy-status |
+| 13 | Antigravity CLI (agy) as a third harness, for workers, the master and plain sessions | this repo, `src/adapter/agy.rs` | hooks and launch **built**, plans `.claude/plans/plan-flow-agy-hooks.md`, `.claude/plans/plan-flow-agy-launch.md`; its dialogs, Esc and peek **built**, plan `.claude/plans/plan-flow-agy-status.md` |
 | 12 | A configurable workflow: `[[phases]]` (1-4 names, the skills that start each; default plan, implement, review, merge-request), recorded per flow in its `started` event; `[worker] prompt`; theme `[phase]` by name; `--json` version 3 | this repo, `src/workflow.rs` | **built**, plan `.claude/plans/plan-flow-configurable-workflow.md`, pages `docs/design/workflow-approaches.html`, `docs/design/workflow-implementation.html`. |
 | 6 | Auto mode + optional report line in the skills, `flow setup` hook | `~/projects/agent-skills` (+ this repo for setup) | not designed |
 
@@ -345,6 +345,14 @@ reports as the worker. Rejected: a hooks file per worktree, a command that insta
 published plugin. agy loses text pasted before its first idle report (OSC 7501), so news waits for
 it (`Server::past_start`), and its sign-in report of about 30 ms at every start is ignored
 (`Adapter::holds_start`).
+
+What agy's hooks miss (2026-12-17, agy 1.5.32; facts in `.claude/plans/plan-flow-agy-status.md`): no
+hook runs for a permission dialog, Esc, a refused permission, a denied subagent or a turn that fails
+before its first step; only its status reports tell. A Stop hook finishes before the report that
+follows it, so a report at rest while the busy mark still says turn is an end no hook told
+(`Adapter::ends_unhooked`). A dialog is reported once, and the root's Stop can run while a subagent's
+dialog stands, so the server shows it again on its tick (`server/dialogs.rs`). Text pasted beside the
+first prompt joins its turn, so a pane opened with one counts as typed into (`PaneSpec::prompted`).
 
 Verified on Codex 0.163.0 (recorded in `src/adapter/fixtures/codex/`):
 - The subagent tool is `collaborationspawn_agent` (namespace + name) with an encrypted `message`;

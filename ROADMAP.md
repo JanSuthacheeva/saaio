@@ -11,7 +11,7 @@ Nothing in progress.
 | Item | Today | Planned |
 | --- | --- | --- |
 | More agents | Claude Code, Codex and Antigravity CLI are followed through their hooks | other harnesses followed the same way |
-| Antigravity CLI dialogs, Esc and transcript | a permission prompt in an agy worker's pane and an Esc do not show: the flow looks working until its next event. The peek shows no agy transcript, and a resumed agy session keeps the instructions of its first launch. | permission prompts and an interrupted turn show as they do for Codex, and the peek reads agy's transcript |
+| Antigravity CLI instructions after a resume | a resumed agy session keeps the instructions of its first launch: a stacked worker whose base merged is not told its new base, and the master does not read a changed `master.md` | a resumed agy session gets its current instructions, as Claude Code and Codex do |
 | Every subagent in the sidebar | a Claude Code worker whose turn ended beside its background subagents shows `delegated` with their names; while its turn runs it looks working, and a Codex worker's subagents do not show. | the sidebar counts every running subagent, the board lists their tasks |
 | Working across repositories | each repository has its own UI. In one store shared through `SAAIO_HOME`, the new-flow dialog starts flows in the repository of the session in view. | pick the repository in the dialog, sidebar and board show each flow's repository, `saaio start --repo <path>` |
 | Codex changes going back to implement | a Codex worker asked for another change after the review stays at review: saaio does not see the files it changes, only a skill read moves it | Codex's file changes take its flow back to implement, as Claude Code's do |
