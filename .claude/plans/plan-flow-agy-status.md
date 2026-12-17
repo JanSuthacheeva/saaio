@@ -228,6 +228,15 @@ findings were each shown by a failing test first.
 - The fixes ran against stand-ins and recorded transcripts only, not real agy. Recommendation: one
   real run of a subagent's permission dialog, approved and denied, before the release.
 
+### Decided
+
+- The dialog behind a closing question: a follow-up, in ROADMAP.md.
+- Two subagents out, and a sign-in at an idle prompt: accepted.
+- The real run was done at e6da6b3 with agy 1.5.32: a subagent's dialog approved (`delegated`, then
+  `idle`) and one denied (`idle`), each with the root's Stop recorded before the answer, and a message
+  after the denial woke the worker. The fixes for an exit inside a dialog, news held by a dialog, and
+  a background command beside a subagent still rest on stand-ins.
+
 ### Where to look
 
 1. `src/server/dialogs.rs`, `show_dialog`, `hold_turn`, `close_dialog`: what a session goes back to, and
