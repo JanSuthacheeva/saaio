@@ -178,4 +178,14 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 - [x] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
 - [x] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts
 - [x] Update docs/*.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
-- [ ] End-to-end check with real agy in scratch folders and a scratch store: a permission dialog answered and refused, an Esc, news after it, the peek, a worker whose conversation is gone with news waiting; the real `~/.gemini/config` unchanged
+- [x] End-to-end check with real agy in scratch folders and a scratch store: a permission dialog answered and refused, an Esc, news after it, the peek, a worker whose conversation is gone with news waiting; the real `~/.gemini/config` unchanged
+
+## Build notes
+
+- End to end with agy 1.5.32 (2026-12-17), worker in `accept-edits` mode, a shell as the master: a
+  permission dialog approved and one escaped, an Esc in a turn, the master's message after an Esc in
+  the same session, the peek's lines, and a worker whose conversation was gone: its first prompt ran
+  alone and its Stop handed over the waiting message. The person's `~/.gemini/config` did not change.
+- Only stand-ins and recorded reports cover a dialog refused with "No", a subagent's dialog, a denied
+  subagent and a turn that fails before its first step.
+- A Codex turn that fails while its busy mark says typed now ends too: before, the mark stayed typed.
