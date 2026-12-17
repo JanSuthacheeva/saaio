@@ -195,3 +195,55 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 - Only stand-ins and recorded reports cover a dialog refused with "No", a subagent's dialog, a denied
   subagent and a turn that fails before its first step.
 - A Codex turn that fails while its busy mark says typed now ends too: before, the mark stayed typed.
+
+## Review
+
+Reviewed 2026-12-17 against `origin/main` (0ef636e) in a context that had not seen the build. The
+findings were each shown by a failing test first.
+
+### Fixed
+
+- News was pasted into a standing dialog once the session's mark was idle (its Stop asked something,
+  then a subagent asked permission); the paste's Enter could approve the call. 9d26ffe
+- A subagent's dialog denied after a Stop had ended the turn (another subagent or a background command
+  was back first) left the flow `working` for good. 9d26ffe
+- A question its hook recorded beside a standing subagent's dialog was replaced on the next tick, its
+  options lost. 9d26ffe
+- An agy that exited in a dialog left its flow `waiting permission`; it blocks with `agent exited`
+  again. 9d26ffe
+- A background command's end counted as a subagent's message, so the next busy Stop ended the turn with
+  the subagent still out. 25ebf62
+- This plan named `Adapter::opens_master`, which does not exist: corrected. 9d26ffe
+
+### Open
+
+- A subagent's dialog that opens while the flow already waits on the root's closing question does not
+  show (as this plan says), and the master's answer is now held until someone answers the dialog in the
+  pane. Recommendation: let the dialog take the place of a wait without `questions`; its end brings the
+  question back through the `done` report. A follow-up, not a blocker.
+- With two subagents out, the first one back still ends `delegated` (assumption 4). Recommendation:
+  accept; a dialog of the second now shows and ends correctly.
+- A sign-in that agy reports at an idle prompt ends as `idle interrupted`. Not seen with real agy.
+  Recommendation: accept.
+- The fixes ran against stand-ins and recorded transcripts only, not real agy. Recommendation: one
+  real run of a subagent's permission dialog, approved and denied, before the release.
+
+### Where to look
+
+1. `src/server/dialogs.rs`, `show_dialog`, `hold_turn`, `close_dialog`: what a session goes back to, and
+   when the busy mark is set again.
+2. `src/server/program_status.rs`, `program_status`, `ended_unhooked`, `end_turn`: which report ends a
+   turn; it relies on a Stop hook finishing before the report that follows.
+3. `src/server/news.rs`, `past_start`, with `open_pane` in `src/server/panes.rs`: when text may be typed
+   into a pane.
+4. `src/adapter/agy.rs`, `subagent_ended`: it reads agy's own wording, which an agy update can change.
+
+Routine: the peek (`src/ui/peek/agy.rs`), `Homes` through `UiEnv`, fixtures and docs.
+
+### Checks
+
+- `cargo test --all-features`, clippy (`--all-targets --all-features -D warnings`) and
+  `cargo fmt --check` passed at 9d26ffe; only this plan changed since.
+- Claude Code's security review instructions were followed on the whole diff by the reviewer itself,
+  without its sub-agents: no finding.
+- The fixes were re-read by the reviewer who wrote them, not independently.
