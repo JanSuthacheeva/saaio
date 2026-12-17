@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::Adapter;
+use crate::adapter::{Adapter, MASTER_OPENING};
 use crate::config::Agent;
 use crate::default_file::DefaultFile;
 use crate::id::SessionId;
@@ -144,6 +144,7 @@ impl MasterRecord {
             let fresh = start == Start::Fresh;
             argv = adapter.wire_master(argv, &env.flow_exe, &instructions.text, fresh, version);
         }
+        let prompted = argv.iter().any(|arg| arg == MASTER_OPENING);
         Some(PaneSpec {
             key: PaneKey::Master,
             argv,
@@ -162,6 +163,7 @@ impl MasterRecord {
             adapter: agent.adapter,
             resumes: start == Start::Resume,
             unresumed,
+            prompted,
         })
     }
 }
@@ -311,10 +313,7 @@ mod tests {
                 ["--append-system-prompt", "# You are the master"]
             );
             assert!(
-                !spec
-                    .argv
-                    .iter()
-                    .any(|arg| arg == crate::adapter::MASTER_OPENING),
+                !spec.argv.iter().any(|arg| arg == MASTER_OPENING),
                 "Claude Code wakes itself"
             );
             assert!(
@@ -406,11 +405,9 @@ mod tests {
         let fresh = record().spec(Start::Fresh, agy, &env, &md, KEPT).unwrap();
         let resumed = record().spec(Start::Resume, agy, &env, &md, ran).unwrap();
 
-        assert_eq!(
-            fresh.argv,
-            ["agy", "-i=", "-i", crate::adapter::MASTER_OPENING]
-        );
+        assert_eq!(fresh.argv, ["agy", "-i=", "-i", MASTER_OPENING]);
         assert_eq!(resumed.argv, ["agy", "--conversation", SESSION]);
+        assert!(fresh.prompted && !resumed.prompted);
         for spec in [fresh, resumed] {
             assert!(
                 spec.env
@@ -449,7 +446,7 @@ mod tests {
             .spec(Start::Resume, codex, &env, &md, KEPT)
             .unwrap();
 
-        let opening = crate::adapter::MASTER_OPENING;
+        let opening = MASTER_OPENING;
         assert_eq!(fresh.argv[0], "codex");
         assert_eq!(fresh.argv[1..=wired.len()], wired[..]);
         assert_eq!(

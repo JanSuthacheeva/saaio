@@ -24,7 +24,8 @@ pub(super) struct PaneState {
     pub(super) typed_at: Option<Instant>,
     /// When it opened, so nothing is typed into a harness still starting up.
     pub(super) opened_at: Option<Instant>,
-    /// When the server last typed into it, for a line that begins no turn.
+    /// When the server last typed into it, or opened it with a first prompt, for a line that begins no
+    /// turn.
     pub(super) line_at: Option<Instant>,
     /// The last question dialog (when its Waiting event was logged) the server pressed Esc into;
     /// kept, so no failed read of a log forgets it.

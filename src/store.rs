@@ -78,7 +78,8 @@ pub enum Busy {
     Idle,
     /// A hook or `saaio wait` began a turn ("turn", or an empty file an earlier saaio wrote).
     Turn,
-    /// The server typed into the pane and no turn began yet ("typed").
+    /// The server typed into the pane, or opened it with a first prompt, and no turn began yet
+    /// ("typed").
     Typed,
 }
 

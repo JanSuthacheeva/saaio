@@ -172,7 +172,7 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 
 - [x] Replace `hooks_failed_turn` with `ends_unhooked`, `fail_turn` and `failed_turn` with `end_turn`, `ending`, `ended_unhooked` and `record`, with unit tests and server tests for agy: Esc in a turn, a denied subagent's `done`, a failure before the first step, a Stop before `done`, the master's Esc
 - [x] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
-- [ ] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
+- [x] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
 - [ ] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
 - [ ] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts
 - [ ] Update docs/*.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md

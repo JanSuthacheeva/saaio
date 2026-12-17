@@ -365,3 +365,34 @@ fn an_agy_masters_dialog_shows_it_waiting_until_it_is_answered() {
     wait_for_master(&store, State::Working);
     stop(&paths, handle);
 }
+
+#[test]
+fn news_for_a_worker_whose_conversation_is_gone_waits_for_its_first_prompts_turn() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let id = hosted_flow(&store, dir.path(), "csv", "agy");
+    had_a_turn(&store, id);
+    tell(&store, id, "Tabs.");
+    let folder = dir.path().join("csv");
+    let mut agy = cued_agy(&folder, &["idle", "working"]);
+    agy.command.push("-i={prompt}".into());
+    agy.prompt = Some("{request}".into());
+    let agents = BTreeMap::from([("agy".to_string(), agy)]);
+    let (paths, handle) = start_with_agents(dir.path(), agents);
+    wait_until("the worker never started", || {
+        folder.join("started").exists()
+    });
+
+    fs::write(folder.join("0"), "").unwrap();
+    thread::sleep(quick().quiet + WATCH_EVERY * 3);
+    assert_eq!(store.delivered(id), 0, "pasted beside its first prompt");
+    let waiter = Waiter::Flow(id);
+    assert_eq!(store.busy(&waiter), Busy::Typed);
+
+    fs::write(folder.join("1"), "").unwrap();
+    store.set_busy(&waiter, Busy::Turn).unwrap();
+    store.set_busy(&waiter, Busy::Idle).unwrap();
+
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    stop(&paths, handle);
+}
