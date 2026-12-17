@@ -578,6 +578,27 @@ fn a_busy_stop_with_only_a_background_command_ends_the_turn() {
 }
 
 #[test]
+fn a_subagent_that_failed_said_nothing_or_was_stopped_is_no_longer_out() {
+    let mut busy = fixture("stop_subagent_back");
+    busy["fullyIdle"] = false.into();
+    for end in [
+        "transcript_subagent_failed",
+        "transcript_subagent_silent",
+        "transcript_subagent_killed",
+    ] {
+        let reader = transcript(end);
+
+        assert_eq!(turn(&busy, &reader), Some(Turn::Ended), "{end}");
+        assert!(
+            !translate(&busy, &phases(), &reader)
+                .iter()
+                .any(|kind| matches!(kind, EventKind::Delegated { .. })),
+            "{end}"
+        );
+    }
+}
+
+#[test]
 fn a_notice_of_the_system_itself_is_no_subagents_message() {
     let notice = serde_json::json!({
         "type": "SYSTEM_MESSAGE",
@@ -594,17 +615,21 @@ fn a_notice_of_the_system_itself_is_no_subagents_message() {
 fn a_stop_that_ended_on_an_error_blocks_on_it_and_ends_the_turn() {
     let payload = fixture("stop_error");
     let blocked = EventKind::Blocked {
-        reason: "turn failed: RESOURCE_EXHAUSTED: quota exceeded for model gemini-4-hydrogen-low"
+        reason: "turn failed: generating and executing: request failed: Post \
+    \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": Forbidden"
             .to_string(),
     };
 
+    for reader in [&transcript("transcript_error") as &LineReader, &unreadable] {
+        assert_eq!(
+            translate(&payload, &phases(), reader),
+            after_session(7, vec![blocked.clone()])
+        );
+    }
     assert_eq!(
-        translate(&payload, &phases(), &transcript("transcript_answer")),
-        after_session(6, vec![answer_of("A"), blocked.clone()])
-    );
-    assert_eq!(
-        translate(&payload, &phases(), &unreadable),
-        after_session(6, vec![blocked])
+        translate(&payload, &phases(), &transcript("transcript_answer"))[1..],
+        [answer_of("A"), blocked],
+        "what it said before it failed"
     );
     assert_eq!(turn(&payload, &unreadable), Some(Turn::Ended));
 

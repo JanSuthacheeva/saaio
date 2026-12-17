@@ -119,6 +119,8 @@ non-empty prompt, a fresh master whose adapter adds its opening, `Adapter::opens
 fn subagent_call_or_end(line: &str) -> bool;
 /// A step that says a subagent is back or gone: its message, agy's own about it, a kill.
 fn subagent_ended(step: &Value) -> bool;
+/// Was message_sender: who sent a message step, and what it says.
+fn message(step: &Value) -> Option<(&str, &str)>;
 ```
 
 ### `src/ui/peek/agy.rs` (new), `src/ui/peek.rs`, `src/ui.rs`, `src/cli/commands/ui.rs`
@@ -173,7 +175,7 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 - [x] Replace `hooks_failed_turn` with `ends_unhooked`, `fail_turn` and `failed_turn` with `end_turn`, `ending`, `ended_unhooked` and `record`, with unit tests and server tests for agy: Esc in a turn, a denied subagent's `done`, a failure before the first step, a Stop before `done`, the master's Esc
 - [x] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
 - [x] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
-- [ ] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
+- [x] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
 - [ ] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts
 - [ ] Update docs/*.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
 - [ ] End-to-end check with real agy in scratch folders and a scratch store: a permission dialog answered and refused, an Esc, news after it, the peek, a worker whose conversation is gone with news waiting; the real `~/.gemini/config` unchanged
