@@ -256,6 +256,7 @@ impl Server {
         pane.rested = false;
         pane.began = false;
         pane.waits_at_start = false;
+        pane.dialog = None;
         Ok(())
     }
 

@@ -1,5 +1,5 @@
-//! What agy says of a running turn only in its status reports (OSC 7501): its end without a hook. The
-//! tests write what the hooks would have
+//! What agy says of a running turn only in its status reports (OSC 7501): its end without a hook, its
+//! dialogs. The tests write what the hooks would have
 
 use super::*;
 use crate::view::FlowView;
@@ -13,14 +13,15 @@ fn report(body: &str) -> String {
 /// `<n>` is there.
 fn cued_agy(folder: &Path, reports: &[&str]) -> Agent {
     let at = folder.display();
-    let cued: String = reports
+    let cued = reports
         .iter()
         .enumerate()
         .map(|(n, body)| {
             let report = report(body);
             format!("while [ ! -e '{at}/{n}' ]; do sleep 0.02; done\n{report}\n")
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let script = folder.join("cued-agy");
     executable(
         &script,
@@ -227,5 +228,140 @@ fn an_esc_in_an_agy_master_makes_its_turn_idle() {
     wait_until("the master stayed busy", || {
         store.busy(&Waiter::Master) == Busy::Idle
     });
+    stop(&paths, handle);
+}
+
+/// "Approve Bash: echo hi".
+const ASKS: &str = "blocked:kind=permission:msg=QXBwcm92ZSBCYXNoOiBlY2hvIGhp";
+/// "Approve subagent action".
+const SUBAGENT_ASKS: &str = "blocked:kind=permission:msg=QXBwcm92ZSBzdWJhZ2VudCBhY3Rpb24=";
+
+#[test]
+fn an_agy_permission_dialog_waits_until_it_is_answered() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["working", ASKS, "working"]);
+    worker.cue(0);
+    worker.cue(1);
+
+    let waiting = worker.wait_for(State::Waiting);
+    assert_eq!(
+        waiting.blocker.as_deref(),
+        Some("permission: Approve Bash: echo hi")
+    );
+    assert!(waiting.permission);
+    let events = worker.store.events(worker.id).unwrap().len();
+    thread::sleep(WATCH_EVERY * 3);
+    assert_eq!(
+        worker.store.events(worker.id).unwrap().len(),
+        events,
+        "recorded once"
+    );
+
+    worker.cue(2);
+    worker.wait_for(State::Working);
+    worker.stop();
+}
+
+#[test]
+fn an_agy_dialog_refused_or_escaped_ends_the_turn_as_interrupted() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["working", ASKS, "idle"]);
+    worker.cue(0);
+    worker.cue(1);
+    worker.wait_for(State::Waiting);
+
+    worker.cue(2);
+
+    worker.wait_for(State::Idle);
+    assert_eq!(worker.last(), "idle: interrupted");
+    worker.wait_for_idle_session();
+    worker.stop();
+}
+
+#[test]
+fn a_stop_during_a_subagents_dialog_does_not_hide_it() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["working", SUBAGENT_ASKS, "working"]);
+    let delegated = || EventKind::Delegated {
+        description: "Runner".into(),
+    };
+    worker.cue(0);
+    worker.hook(delegated());
+    worker.hook(EventKind::Working);
+    worker.cue(1);
+    worker.wait_for(State::Waiting);
+
+    worker.hook(delegated());
+
+    let waiting = worker.wait_for(State::Waiting);
+    assert_eq!(
+        waiting.blocker.as_deref(),
+        Some("permission: Approve subagent action")
+    );
+    worker.cue(2);
+    let back = worker.wait_for(State::Delegated);
+    assert_eq!(back.delegate.as_deref(), Some("Runner"));
+    worker.stop();
+}
+
+#[test]
+fn a_question_its_hook_recorded_keeps_its_options_and_its_end() {
+    let dir = TempDir::new().unwrap();
+    // "Cats or dogs?"
+    let asks = "blocked:kind=question:msg=Q2F0cyBvciBkb2dzPw==";
+    let worker = Worker::in_a_turn(dir.path(), &["working", asks, "working"]);
+    worker.cue(0);
+    let question = crate::event::Question {
+        header: String::new(),
+        question: "Cats or dogs?".into(),
+        options: Vec::new(),
+        multi_select: false,
+    };
+    worker.hook(EventKind::Waiting {
+        question: "Cats or dogs?".into(),
+        questions: vec![question],
+        permission: false,
+    });
+    let events = worker.store.events(worker.id).unwrap().len();
+
+    worker.cue(1);
+    worker.cue(2);
+    thread::sleep(WATCH_EVERY * 3);
+
+    assert_eq!(worker.store.events(worker.id).unwrap().len(), events);
+    assert_eq!(worker.view().questions.len(), 1);
+    worker.stop();
+}
+
+#[test]
+fn a_resumed_agys_sign_in_report_is_no_dialog() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::started(dir.path(), &["blocked:kind=auth", "idle"]);
+    worker.hook(EventKind::Idle {
+        note: "All built.".into(),
+    });
+
+    worker.cue(0);
+    thread::sleep(WATCH_EVERY * 3);
+    worker.cue(1);
+    thread::sleep(WATCH_EVERY);
+
+    assert_eq!(worker.view().state, State::Idle);
+    worker.stop();
+}
+
+#[test]
+fn an_agy_masters_dialog_shows_it_waiting_until_it_is_answered() {
+    let dir = TempDir::new().unwrap();
+    let reports = ["working", ASKS, "working"];
+    let (store, (paths, handle)) = master_in_a_turn(dir.path(), &reports);
+    let cue = |n: &str| fs::write(dir.path().join(n), "").unwrap();
+
+    cue("0");
+    cue("1");
+    wait_for_master(&store, State::Waiting);
+    cue("2");
+
+    wait_for_master(&store, State::Working);
     stop(&paths, handle);
 }

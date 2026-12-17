@@ -91,7 +91,8 @@ impl Server {
     fn show_dialog(&mut self, key: &PaneKey);
     fn close_dialog(&mut self, key: &PaneKey);
 }
-/// Waiting on what the report says: "permission: <message>" for a permission, the message else.
+/// Waiting on what the report says: "permission: <message>" for a permission, else (and for one
+/// without a message) startup::dialog_question.
 fn asked(report: &Report) -> EventKind;
 /// What a session in `state` goes back to once its dialog closed: Delegated with its delegate, else
 /// Working; None for one a dialog does not hold (waiting on something else, blocked, finished).
@@ -170,7 +171,7 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 ## Tasks
 
 - [x] Replace `hooks_failed_turn` with `ends_unhooked`, `fail_turn` and `failed_turn` with `end_turn`, `ending`, `ended_unhooked` and `record`, with unit tests and server tests for agy: Esc in a turn, a denied subagent's `done`, a failure before the first step, a Stop before `done`, the master's Esc
-- [ ] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
+- [x] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
 - [ ] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
 - [ ] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
 - [ ] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts

@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use super::{ConnId, Server};
 use crate::adapter::Adapter;
+use crate::event::EventKind;
 use crate::program_status::Report;
 use crate::proto::PaneKey;
 
@@ -38,6 +39,9 @@ pub(super) struct PaneState {
     /// The server recorded its flow waiting on a dialog or a stalled start since it opened, so a
     /// startup dialog that follows may take that wait's place.
     pub(super) waits_at_start: bool,
+    /// What the session goes back to once the dialog the server recorded it waiting on closes;
+    /// None while it recorded none.
+    pub(super) dialog: Option<EventKind>,
 }
 
 static UNTOUCHED: PaneState = PaneState {
@@ -53,6 +57,7 @@ static UNTOUCHED: PaneState = PaneState {
     rested: false,
     began: false,
     waits_at_start: false,
+    dialog: None,
 };
 
 impl Server {

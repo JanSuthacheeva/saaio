@@ -25,7 +25,7 @@ const FAILED: &str = "turn failed: see its pane";
 
 impl Server {
     /// Keeps the pane's last report and acts on the change from the one before: a turn that ended
-    /// without a hook, a dialog before a worker's first turn.
+    /// without a hook, a dialog before a worker's first turn or, in `dialogs.rs`, inside one.
     pub(super) fn program_status(&mut self, key: &PaneKey, status: Option<Report>) {
         let pane = self.pane_mut(key);
         pane.rested |= status.as_ref().is_some_and(Report::at_rest);
@@ -51,6 +51,7 @@ impl Server {
         {
             self.wait_on_dialog(*id, None, report.need, report.message.as_deref());
         }
+        self.dialog_changed(key);
     }
 
     /// A startup dialog's record: a blocked one before a worker's first turn waits on it, by name;
@@ -94,8 +95,9 @@ impl Server {
     }
 
     /// Records how the turn that `report` says is over ended: in a flow's log what `ending` says,
-    /// for the master its turn idle; the session idle.
+    /// for the master its turn idle; the session idle. A dialog it ended in goes back to nothing.
     fn end_turn(&mut self, key: &PaneKey, report: &Report) {
+        self.pane_mut(key).dialog = None;
         let ending = self.ending(key, report);
         let what = match &ending {
             EventKind::Blocked { reason } => reason.clone(),

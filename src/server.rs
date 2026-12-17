@@ -8,6 +8,7 @@ pub mod watch;
 
 mod backlog;
 mod conn;
+mod dialogs;
 mod dismiss;
 mod forge_watch;
 mod news;
@@ -321,6 +322,7 @@ impl Server {
                 self.deliver_news();
                 self.refresh();
                 self.notice_stalled_starts();
+                self.show_dialogs();
                 self.ask_forges();
                 self.pause_idle();
                 self.type_lines();
