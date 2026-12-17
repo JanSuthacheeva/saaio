@@ -103,13 +103,17 @@ fn back_to(state: State, delegate: Option<&str>) -> Option<EventKind>;
   (`turn_began`) and its report is Blocked.
 - `PaneState.dialog: Option<EventKind>`: what to go back to. Set when shown, taken when closed, None
   when the pane opens. While it is set, a Waiting flow takes a changed question.
+- A dialog shown in an idle session (a Stop ended the turn while a subagent still ran) marks it
+  `Busy::Turn` again, so a denial's `done` ends it and an approval waits for the next Stop.
+- While a dialog stands nothing is typed into the pane (`in_dialog`, asked by `past_start`): an Enter
+  would answer it. A program that exits in one closes it (`end_dialog`), so the flow blocks on the exit.
 - Closing puts it back only while the session still waits, and not when the report ended the turn
   (`end_turn` drops it).
 
 ### `src/launch/pane.rs`, `src/server/master.rs`, `src/server/panes.rs`
 
 `PaneSpec.prompted: bool`: the command line carries a first prompt (a worker that starts with a
-non-empty prompt, a fresh master whose adapter adds its opening, `Adapter::opens_master`).
+non-empty prompt, a fresh master whose command line got `MASTER_OPENING`).
 `open_pane` marks such a pane with an adapter `Busy::Typed` with `line_at` now, else idle.
 
 ### `src/adapter/agy.rs`
@@ -117,7 +121,8 @@ non-empty prompt, a fresh master whose adapter adds its opening, `Adapter::opens
 ```rust
 /// Was subagent_call_or_message.
 fn subagent_call_or_end(line: &str) -> bool;
-/// A step that says a subagent is back or gone: its message, agy's own about it, a kill.
+/// A step that says a subagent is back or gone: its message, agy's own about it, a kill; not the
+/// message of a background command (sender `<conversation>/task-<n>`).
 fn subagent_ended(step: &Value) -> bool;
 /// Was message_sender: who sent a message step, and what it says.
 fn message(step: &Value) -> Option<(&str, &str)>;
@@ -164,7 +169,8 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 
 1. The question is agy's text after `permission: `; a subagent's names no command.
 2. A sign-in after the first turn counts as a dialog; the one at every start stays ignored.
-3. A dialog the question hook recorded keeps its questions; the report adds nothing.
+3. A dialog the question hook recorded keeps its questions, also one asked while a subagent's dialog
+   stands; the report adds nothing.
 4. With two subagents out, the first one back ends `delegated` at the next busy Stop, as in part 1.
 5. A start held over 30 s by a dialog lets its first prompt go; news pasted then is queued by agy.
 6. Codex and Claude Code keep their rules, except that an error report now also ends a Codex turn

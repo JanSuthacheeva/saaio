@@ -383,6 +383,9 @@ impl Server {
                 } else if at_once(unresumed_at) {
                     self.open_resumed(&key);
                 } else {
+                    if !closed {
+                        self.end_dialog(&key);
+                    }
                     self.notice_exited_worker(&key, code);
                 }
                 self.tell_closed(&key);

@@ -2,12 +2,14 @@
 //! while the status report says so
 
 use super::Server;
+use super::panes::waiter_of;
 use super::startup::dialog_question;
 use crate::adapter::{Adapter, cut};
 use crate::event::EventKind;
 use crate::program_status::{Need, Report, Status};
 use crate::proto::PaneKey;
 use crate::server_log;
+use crate::store::Busy;
 use crate::view::State;
 
 impl Server {
@@ -31,7 +33,7 @@ impl Server {
         let open: Vec<PaneKey> = self
             .host
             .keys()
-            .filter(|key| self.reports_dialogs(key) && self.blocked(key).is_some())
+            .filter(|key| self.in_dialog(key))
             .copied()
             .collect();
         for key in &open {
@@ -43,6 +45,17 @@ impl Server {
         self.pane(key).adapter.is_some_and(Adapter::reports_dialogs)
     }
 
+    /// The pane's program ended: the dialog it stood in is gone.
+    pub(super) fn end_dialog(&mut self, key: &PaneKey) {
+        self.pane_mut(key).status = None;
+        self.close_dialog(key);
+    }
+
+    /// Whether the pane shows a dialog, which an Enter typed into it would answer.
+    pub(super) fn in_dialog(&self, key: &PaneKey) -> bool {
+        self.reports_dialogs(key) && self.blocked(key).is_some()
+    }
+
     /// The pane's last report when it is a dialog.
     fn blocked(&self, key: &PaneKey) -> Option<&Report> {
         let report = self.pane(key).status.as_ref()?;
@@ -51,7 +64,8 @@ impl Server {
 
     /// Records the session waiting on its dialog once a turn began in the pane (before that,
     /// `program_status` does), and keeps what it goes back to; nothing when it waits on something
-    /// else already, such as the questions a hook reported.
+    /// else already, such as the questions a hook reported. A Stop can have ended the turn while a
+    /// subagent still ran: the dialog holds it as a turn again, which a Stop or a report ends.
     fn show_dialog(&mut self, key: &PaneKey) {
         let Some(asked) = self.blocked(key).map(asked) else {
             return;
@@ -77,6 +91,20 @@ impl Server {
                 self.pane_mut(key).dialog = back;
             }
         }
+        // Looked at on every tick: a Stop hook marks the session idle only after its events.
+        if self.pane(key).dialog.is_some() {
+            self.hold_turn(key);
+        }
+    }
+
+    /// Marks an idle session as running a turn again.
+    fn hold_turn(&self, key: &PaneKey) {
+        let waiter = waiter_of(key);
+        if self.store.busy(&waiter) == Busy::Idle
+            && let Err(error) = self.store.set_busy(&waiter, Busy::Turn)
+        {
+            server_log::write((self.clock)(), &format!("{error:#}"));
+        }
     }
 
     /// Puts the session back where its dialog found it, unless something else moved it on.
@@ -92,10 +120,14 @@ impl Server {
         }
     }
 
-    /// Where the session stands now, and the delegate it waits for; None when it cannot be read.
+    /// Where the session stands now, and the delegate it waits for; None when it cannot be read, or
+    /// while it waits on questions its hook recorded, which the hook of their answer ends.
     fn stands(&self, key: &PaneKey) -> Option<(State, Option<String>)> {
         match key {
-            PaneKey::Flow(_) => self.flow_now(key).map(|flow| (flow.state, flow.delegate)),
+            PaneKey::Flow(_) => self
+                .flow_now(key)
+                .filter(|flow| flow.questions.is_empty())
+                .map(|flow| (flow.state, flow.delegate)),
             PaneKey::Master => self.store.master_turn().map(|turn| (turn.state, None)),
         }
     }

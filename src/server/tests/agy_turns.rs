@@ -304,6 +304,108 @@ fn a_stop_during_a_subagents_dialog_does_not_hide_it() {
     worker.stop();
 }
 
+/// A worker whose turn showed and closed a dialog, so the server knows that it began.
+fn after_a_dialog(dir: &Path, then: &[&str]) -> Worker {
+    let reports = [&["working", ASKS, "working"], then].concat();
+    let worker = Worker::in_a_turn(dir, &reports);
+    worker.cue(0);
+    worker.cue(1);
+    worker.wait_for(State::Waiting);
+    worker.cue(2);
+    worker.wait_for(State::Working);
+    worker
+}
+
+#[test]
+fn a_subagents_dialog_denied_after_the_turn_ended_leaves_the_worker_idle() {
+    let dir = TempDir::new().unwrap();
+    let worker = after_a_dialog(dir.path(), &[SUBAGENT_ASKS, "working", "done:msg=b2s="]);
+    worker.hook(EventKind::Idle {
+        note: "All built.".into(),
+    });
+    worker.busy(Busy::Idle);
+    worker.cue(3);
+    worker.wait_for(State::Waiting);
+
+    worker.cue(4);
+    worker.cue(5);
+
+    worker.wait_for(State::Idle);
+    assert_eq!(worker.last(), "idle: ok");
+    worker.wait_for_idle_session();
+    worker.stop();
+}
+
+#[test]
+fn nothing_is_typed_into_an_agy_dialog() {
+    let dir = TempDir::new().unwrap();
+    let worker = after_a_dialog(dir.path(), &["idle", "working", SUBAGENT_ASKS, "idle"]);
+    had_a_turn(&worker.store, worker.id);
+    worker.cue(3);
+    worker.wait_for(State::Idle);
+    worker.hook(EventKind::waiting("Tabs or spaces?"));
+    worker.cue(4);
+    worker.cue(5);
+    thread::sleep(WATCH_EVERY);
+
+    tell(&worker.store, worker.id, "Tabs.");
+    thread::sleep(quick().quiet + WATCH_EVERY * 3);
+    assert_eq!(worker.store.delivered(worker.id), 0);
+
+    worker.cue(6);
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    worker.stop();
+}
+
+#[test]
+fn a_question_asked_beside_a_subagents_dialog_keeps_its_options() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["working", SUBAGENT_ASKS, "working"]);
+    worker.cue(0);
+    worker.cue(1);
+    worker.wait_for(State::Waiting);
+
+    worker.hook(cats_or_dogs());
+    thread::sleep(WATCH_EVERY * 3);
+    assert_eq!(worker.view().questions.len(), 1);
+
+    worker.cue(2);
+    thread::sleep(WATCH_EVERY);
+    assert_eq!(worker.view().state, State::Waiting, "not answered yet");
+    worker.stop();
+}
+
+#[test]
+fn an_agy_that_exits_in_a_dialog_blocks_its_flow() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["working", ASKS]);
+    worker.cue(0);
+    worker.cue(1);
+    worker.wait_for(State::Waiting);
+
+    let agent = worker.store.agent(worker.id).unwrap();
+    let pid = Pid::from_raw(i32::try_from(agent).unwrap()).unwrap();
+    kill_process(pid, Signal::KILL).unwrap();
+
+    let blocked = worker.wait_for(State::Blocked);
+    assert!(blocked.blocker.unwrap().starts_with("agent exited"));
+    worker.stop();
+}
+
+/// What the hook of an `ask_question` call records.
+fn cats_or_dogs() -> EventKind {
+    EventKind::Waiting {
+        question: "Cats or dogs?".into(),
+        questions: vec![crate::event::Question {
+            header: String::new(),
+            question: "Cats or dogs?".into(),
+            options: Vec::new(),
+            multi_select: false,
+        }],
+        permission: false,
+    }
+}
+
 #[test]
 fn a_question_its_hook_recorded_keeps_its_options_and_its_end() {
     let dir = TempDir::new().unwrap();
@@ -311,17 +413,7 @@ fn a_question_its_hook_recorded_keeps_its_options_and_its_end() {
     let asks = "blocked:kind=question:msg=Q2F0cyBvciBkb2dzPw==";
     let worker = Worker::in_a_turn(dir.path(), &["working", asks, "working"]);
     worker.cue(0);
-    let question = crate::event::Question {
-        header: String::new(),
-        question: "Cats or dogs?".into(),
-        options: Vec::new(),
-        multi_select: false,
-    };
-    worker.hook(EventKind::Waiting {
-        question: "Cats or dogs?".into(),
-        questions: vec![question],
-        permission: false,
-    });
+    worker.hook(cats_or_dogs());
     let events = worker.store.events(worker.id).unwrap().len();
 
     worker.cue(1);

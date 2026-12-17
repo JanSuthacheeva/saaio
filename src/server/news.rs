@@ -47,8 +47,11 @@ impl Server {
     }
 
     /// Whether the pane's program takes what is typed into it: at once, except for a harness that
-    /// reports its prompt (`Adapter::reports_prompt`).
+    /// reports its prompt (`Adapter::reports_prompt`), and never while it shows a dialog.
     pub(super) fn past_start(&self, key: &PaneKey, now: Instant) -> bool {
+        if self.in_dialog(key) {
+            return false;
+        }
         let pane = self.pane(key);
         !pane.adapter.is_some_and(Adapter::reports_prompt)
             || at_prompt(
