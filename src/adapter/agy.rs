@@ -260,7 +260,8 @@ fn subagent_call_or_end(line: &str) -> bool {
 }
 
 /// True for a step that says a subagent is no longer out: its message to the conversation, agy's own
-/// about one that failed or went idle without a message, the call that stopped it.
+/// about one that failed or went idle without a message, the call that stopped it. A background
+/// command's end comes as a message too, its sender `<conversation>/task-<n>`.
 fn subagent_ended(step: &Value) -> bool {
     let killed = step["tool_calls"].as_array().is_some_and(|calls| {
         calls
@@ -271,7 +272,8 @@ fn subagent_ended(step: &Value) -> bool {
         let of_subagent = ["Subagent ", "The subagent "]
             .iter()
             .any(|start| content.starts_with(start));
-        sender != "system" || of_subagent
+        let of_command = sender.contains("/task-");
+        of_subagent || (sender != "system" && !of_command)
     });
     killed || told
 }

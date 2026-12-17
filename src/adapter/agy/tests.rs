@@ -599,6 +599,20 @@ fn a_subagent_that_failed_said_nothing_or_was_stopped_is_no_longer_out() {
 }
 
 #[test]
+fn a_background_commands_end_is_no_subagents_message() {
+    let recorded =
+        std::fs::read_to_string(fixture_path("transcript_after_background.jsonl")).unwrap();
+    let ended = recorded
+        .lines()
+        .find(|line| line.contains("/task-2 priority="));
+    let notice = serde_json::from_str(ended.unwrap()).unwrap();
+    let payload = fixture("stop_subagent_out");
+    let reader = lines(transcript_then("transcript_subagent_out", &notice));
+
+    assert_eq!(turn(&payload, &reader), None, "the subagent is still out");
+}
+
+#[test]
 fn a_notice_of_the_system_itself_is_no_subagents_message() {
     let notice = serde_json::json!({
         "type": "SYSTEM_MESSAGE",
