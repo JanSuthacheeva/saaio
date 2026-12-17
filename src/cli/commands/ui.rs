@@ -39,7 +39,7 @@ fn attach(store: &Store, env: &Env, log: PathBuf, clock: fn() -> u64) -> anyhow:
     client::ensure_server(&socket, &exe, &pinned)?;
     let ui_env = ui::UiEnv {
         exe,
-        claude_home: env.claude_home(),
+        homes: env.homes(),
         codex_home: env.codex_home(),
         home: env.user_home().map(Path::to_path_buf),
         store: store.root().to_path_buf(),

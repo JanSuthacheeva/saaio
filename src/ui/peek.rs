@@ -1,5 +1,6 @@
 //! A worker's transcript tailed for the peek: `PeekLine`, `PeekCache`
 
+mod agy;
 mod claude;
 mod codex;
 
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::adapter::transcript;
+use crate::adapter::{Homes, transcript};
 use crate::id::{FlowId, SessionId};
 use crate::view::FlowView;
 
@@ -44,18 +45,19 @@ pub enum PeekLine {
     },
 }
 
-/// Whose transcript a file is: Claude Code's session JSONL or Codex's rollout.
+/// Whose transcript a file is: Claude Code's session JSONL, Codex's rollout or agy's transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Claude,
     Codex,
+    Agy,
 }
 
-/// The flow's transcript: the rollout its harness reported when it lies in Codex's sessions
-/// folder, else Claude Code's, found by the flow id it runs as.
+/// The flow's transcript: the file its harness reported when it lies in Codex's sessions folder or
+/// agy's brain folder; Claude Code reports none, its own is found by the flow id it runs as.
 pub fn transcript_of(
     flow: &FlowView,
-    claude_home: &Path,
+    homes: &Homes,
     codex_home: &Path,
 ) -> Option<(PathBuf, Format)> {
     let reported = flow
@@ -63,10 +65,20 @@ pub fn transcript_of(
         .as_ref()
         .and_then(|session| session.transcript.as_ref());
     match reported {
-        Some(path) => codex::rollout(codex_home, path).map(|file| (file, Format::Codex)),
-        None => transcript::claude_code(claude_home, SessionId::from(flow.id))
+        Some(path) => codex::rollout(codex_home, path)
+            .map(|file| (file, Format::Codex))
+            .or_else(|| agy::transcript(&homes.gemini, path).map(|file| (file, Format::Agy))),
+        None => transcript::claude_code(&homes.claude, SessionId::from(flow.id))
             .map(|file| (file, Format::Claude)),
     }
+}
+
+/// The reported file's real path when it lies under the real `folder`; None for any other file, or
+/// when either cannot be resolved.
+fn inside(folder: &Path, reported: &str) -> Option<PathBuf> {
+    let folder = fs::canonicalize(folder).ok()?;
+    let file = fs::canonicalize(reported).ok()?;
+    file.starts_with(&folder).then_some(file)
 }
 
 /// The last `max` lines worth showing, read from the end of the file: 64 KiB, more when that holds too few.
@@ -84,6 +96,7 @@ pub fn tail(file: &Path, max: usize, format: Format) -> Result<Vec<PeekLine>> {
         let mut peek = match format {
             Format::Claude => claude::parse(&text, start > 0),
             Format::Codex => codex::parse(&text, start > 0),
+            Format::Agy => agy::parse(&text, start > 0),
         };
         if peek.len() >= max || start == 0 || window >= MAX_TAIL_BYTES {
             let skip = peek.len().saturating_sub(max);
@@ -174,7 +187,7 @@ fn first_line(content: &Value) -> Option<String> {
 /// The peek of the flow under the sidebar cursor; reads its transcript again only when it grew.
 #[derive(Debug)]
 pub struct PeekCache {
-    claude_home: PathBuf,
+    homes: Homes,
     codex_home: PathBuf,
     flow: Option<FlowId>,
     file: Option<(PathBuf, Format)>,
@@ -184,9 +197,9 @@ pub struct PeekCache {
 }
 
 impl PeekCache {
-    pub fn new(claude_home: PathBuf, codex_home: PathBuf) -> PeekCache {
+    pub fn new(homes: Homes, codex_home: PathBuf) -> PeekCache {
         PeekCache {
-            claude_home,
+            homes,
             codex_home,
             flow: None,
             file: None,
@@ -209,7 +222,7 @@ impl PeekCache {
             self.len = None;
         }
         if self.file.is_none() {
-            self.file = transcript_of(flow, &self.claude_home, &self.codex_home);
+            self.file = transcript_of(flow, &self.homes, &self.codex_home);
         }
         let len = self
             .file
@@ -394,8 +407,36 @@ mod tests {
         );
     }
 
-    /// The folded flow of a Codex worker whose hooks reported `transcript`.
-    fn codex_worker(transcript: &Path) -> FlowView {
+    /// The homes of Claude Code and agy below a test's folder.
+    fn homes(dir: &Path) -> Homes {
+        Homes {
+            claude: dir.to_path_buf(),
+            gemini: dir.join("gemini"),
+        }
+    }
+
+    #[test]
+    fn reads_an_agy_worker_from_the_transcript_its_hooks_named() {
+        let dir = TempDir::new().unwrap();
+        let logs = dir
+            .path()
+            .join("gemini/antigravity-cli/brain/0a91/.system_generated/logs");
+        fs::create_dir_all(&logs).unwrap();
+        let recorded = "src/adapter/fixtures/agy/transcript_after_background.jsonl";
+        let file = logs.join("transcript_full.jsonl");
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(recorded), &file).unwrap();
+        let flow = worker(&file);
+
+        let mut peek = PeekCache::new(homes(dir.path()), dir.path().join("codex"));
+        assert!(peek.refresh(Some(&flow)));
+
+        let said =
+            "The background command `sleep 45` (`task-2`) finished after 45s with exit code 0.";
+        assert_eq!(peek.lines().last(), Some(&PeekLine::Text(said.into())));
+    }
+
+    /// The folded flow of a worker whose hooks reported `transcript`.
+    fn worker(transcript: &Path) -> FlowView {
         let events = [
             crate::event::Event::new(
                 0,
@@ -428,16 +469,16 @@ mod tests {
         let sessions = codex_home.join("sessions");
         fs::create_dir_all(&sessions).unwrap();
         let rollout = write(&sessions, &[]);
-        let codex = codex_worker(&rollout);
+        let codex = worker(&rollout);
         let mut claude = codex.clone();
         claude.session = None;
 
         assert_eq!(
-            transcript_of(&codex, dir.path(), &codex_home),
+            transcript_of(&codex, &homes(dir.path()), &codex_home),
             Some((fs::canonicalize(&rollout).unwrap(), Format::Codex))
         );
         assert_eq!(
-            transcript_of(&claude, dir.path(), &codex_home),
+            transcript_of(&claude, &homes(dir.path()), &codex_home),
             None,
             "no Claude transcript yet"
         );
@@ -454,10 +495,10 @@ mod tests {
             &elsewhere,
         )
         .unwrap();
-        let flow = codex_worker(&elsewhere);
+        let flow = worker(&elsewhere);
 
-        assert_eq!(transcript_of(&flow, dir.path(), &codex_home), None);
-        let mut peek = PeekCache::new(dir.path().to_path_buf(), codex_home);
+        assert_eq!(transcript_of(&flow, &homes(dir.path()), &codex_home), None);
+        let mut peek = PeekCache::new(homes(dir.path()), codex_home);
         peek.refresh(Some(&flow));
         assert_eq!(peek.lines(), &[]);
     }

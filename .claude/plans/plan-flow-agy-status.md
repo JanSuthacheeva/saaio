@@ -176,6 +176,6 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 - [x] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
 - [x] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
 - [x] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests
-- [ ] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts
+- [x] Add the agy peek with `Homes` through `UiEnv` and `PeekCache`, with tests on recorded transcripts
 - [ ] Update docs/*.md, ROADMAP.md, CHANGELOG.md and CLAUDE.md
 - [ ] End-to-end check with real agy in scratch folders and a scratch store: a permission dialog answered and refused, an Esc, news after it, the peek, a worker whose conversation is gone with news waiting; the real `~/.gemini/config` unchanged
