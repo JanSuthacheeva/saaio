@@ -72,9 +72,10 @@ fn end_turn(&mut self, key: &PaneKey, report: &Report);
 fn ending(&self, key: &PaneKey, report: &Report) -> EventKind;
 /// Was failed_turn: adapter.ends_unhooked(after.status), before not at rest, busy Turn; for an Error
 /// also Typed.
-fn ended_unhooked(before: Option<&Report>, after: Option<&Report>, adapter: Option<Adapter>, busy: Busy) -> bool;
-/// Appends `kind` to a flow's log when fold::changes says it shows; for the master sets its turn.
-pub(super) fn record(&self, key: &PaneKey, kind: EventKind, now: u64) -> Result<()>;
+fn ended_unhooked(before: Option<&Report>, after: &Report, adapter: Option<Adapter>, busy: Busy) -> bool;
+/// Records `kind` when it changes what shows: in a flow's log (fold::changes), or as the master's
+/// turn. True when it did; a failure is logged.
+pub(super) fn record(&mut self, key: &PaneKey, kind: EventKind) -> bool;
 ```
 
 The master's turn becomes Idle at every such end, as today.
@@ -152,7 +153,8 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 
 - `adapter.rs`, `agy/tests.rs`: the arms; the recorded failed Stop; the delegated rule on a failed, a
   silent and a killed subagent.
-- `server/tests/agy.rs`: a stand-in agy printing the recorded reports on cue, over a real socket.
+- `server/tests/agy_turns.rs`: a stand-in agy printing the recorded reports on cue, over a real
+  socket.
 - `ui/peek/agy.rs`: recorded transcripts. `launch/pane.rs`, `master.rs`: `prompted`.
 
 ## Assumptions
@@ -167,7 +169,7 @@ others by agy's name. A result is its step's first line after the `Created At`, 
 
 ## Tasks
 
-- [ ] Replace `hooks_failed_turn` with `ends_unhooked`, `fail_turn` and `failed_turn` with `end_turn`, `ending`, `ended_unhooked` and `record`, with unit tests and server tests for agy: Esc in a turn, a denied subagent's `done`, a failure before the first step, a Stop before `done`, the master's Esc
+- [x] Replace `hooks_failed_turn` with `ends_unhooked`, `fail_turn` and `failed_turn` with `end_turn`, `ending`, `ended_unhooked` and `record`, with unit tests and server tests for agy: Esc in a turn, a denied subagent's `done`, a failure before the first step, a Stop before `done`, the master's Esc
 - [ ] Add `dialogs.rs`, `reports_dialogs` and `PaneState.dialog`, called from `program_status` and the tick, with server tests: Yes, Esc, a Stop during a subagent's dialog and its approval, a question its hook recorded, the sign-in of a resumed pane, the master
 - [ ] Add `PaneSpec.prompted` and mark such a pane `Busy::Typed`, with unit tests and a server test of a fresh agy start with news waiting
 - [ ] Record the real failed Stop, the failed, silent and killed subagents' transcripts as fixtures and teach `delegated_stop` `subagent_ended`, with tests

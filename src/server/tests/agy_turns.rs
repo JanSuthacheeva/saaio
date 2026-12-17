@@ -1,0 +1,231 @@
+//! What agy says of a running turn only in its status reports (OSC 7501): its end without a hook. The
+//! tests write what the hooks would have
+
+use super::*;
+use crate::view::FlowView;
+
+/// One report as agy writes it, its message base64.
+fn report(body: &str) -> String {
+    format!(r"printf '\033]7501;state={body}:app=antigravity\033\\'")
+}
+
+/// An agy stand-in that marks itself started in `folder`, then writes each report once the file
+/// `<n>` is there.
+fn cued_agy(folder: &Path, reports: &[&str]) -> Agent {
+    let at = folder.display();
+    let cued: String = reports
+        .iter()
+        .enumerate()
+        .map(|(n, body)| {
+            let report = report(body);
+            format!("while [ ! -e '{at}/{n}' ]; do sleep 0.02; done\n{report}\n")
+        })
+        .collect();
+    let script = folder.join("cued-agy");
+    executable(
+        &script,
+        &format!("#!/bin/sh\ntouch '{at}/started'\n{cued}exec cat > '{at}/typed'\n"),
+    );
+    Agent {
+        command: vec![script.display().to_string()],
+        prompt: None,
+        adapter: Some(Adapter::Agy),
+        resume: Some(vec![script.display().to_string()]),
+    }
+}
+
+/// An agy worker `csv` in a turn its hooks began, and the server that runs it.
+struct Worker {
+    folder: PathBuf,
+    store: Store,
+    id: FlowId,
+    server: (ServerPaths, thread::JoinHandle<Result<()>>),
+}
+
+impl Worker {
+    fn in_a_turn(dir: &Path, reports: &[&str]) -> Worker {
+        let worker = Worker::started(dir, reports);
+        worker.hook(EventKind::Working);
+        worker.busy(Busy::Turn);
+        worker
+    }
+
+    fn started(dir: &Path, reports: &[&str]) -> Worker {
+        let store = Store::at(dir.to_path_buf());
+        let id = started_flow(&store, dir, "csv", "agy");
+        let folder = dir.join("csv");
+        let agents = BTreeMap::from([("agy".to_string(), cued_agy(&folder, reports))]);
+        let timing = Timing {
+            first_turn_grace: PATIENCE * 2,
+            ..quick()
+        };
+        let server = start_timed(dir, agents, timing, || 4);
+        wait_until("the worker never started", || {
+            folder.join("started").exists()
+        });
+        Worker {
+            folder,
+            store,
+            id,
+            server,
+        }
+    }
+
+    /// Logs what a hook would.
+    fn hook(&self, kind: EventKind) {
+        self.store.append(self.id, &LogEvent::new(4, kind)).unwrap();
+    }
+
+    fn busy(&self, busy: Busy) {
+        self.store.set_busy(&Waiter::Flow(self.id), busy).unwrap();
+    }
+
+    /// Lets the stand-in write its report `n`.
+    fn cue(&self, n: usize) {
+        fs::write(self.folder.join(n.to_string()), "").unwrap();
+    }
+
+    fn view(&self) -> FlowView {
+        let events = self.store.events(self.id).unwrap();
+        fold::fold(self.id, &events, None, 5).unwrap()
+    }
+
+    fn wait_for(&self, state: State) -> FlowView {
+        wait_until(&format!("it never showed {state:?}"), || {
+            self.view().state == state
+        });
+        self.view()
+    }
+
+    fn wait_for_idle_session(&self) {
+        wait_until("the session stayed busy", || {
+            self.store.busy(&Waiter::Flow(self.id)) == Busy::Idle
+        });
+    }
+
+    /// What the flow's timeline says last.
+    fn last(&self) -> String {
+        self.view().timeline.last().unwrap().text.clone()
+    }
+
+    fn stop(self) {
+        stop(&self.server.0, self.server.1);
+    }
+}
+
+#[test]
+fn an_esc_in_an_agy_turn_ends_it_as_interrupted_and_lets_news_in() {
+    let dir = TempDir::new().unwrap();
+    let worker = Worker::in_a_turn(dir.path(), &["idle", "working", "idle"]);
+    had_a_turn(&worker.store, worker.id);
+    worker.cue(0);
+    worker.cue(1);
+    tell(&worker.store, worker.id, "Tabs.");
+    thread::sleep(quick().quiet + WATCH_EVERY * 3);
+    assert_eq!(worker.view().state, State::Working);
+
+    worker.cue(2);
+
+    worker.wait_for(State::Idle);
+    assert_eq!(worker.last(), "idle: interrupted");
+    wait_until_typed(dir.path(), "csv", "Tabs.");
+    worker.stop();
+}
+
+#[test]
+fn a_done_with_no_stop_ends_an_agy_turn_whose_subagent_was_denied() {
+    let dir = TempDir::new().unwrap();
+    // "I wait for it. Done so far."
+    let done = "done:msg=SSB3YWl0IGZvciBpdC4gRG9uZSBzbyBmYXIu";
+    let worker = Worker::in_a_turn(dir.path(), &["working", done]);
+    worker.hook(EventKind::Delegated {
+        description: "Runner".into(),
+    });
+
+    worker.cue(0);
+    worker.cue(1);
+
+    worker.wait_for(State::Idle);
+    assert_eq!(worker.last(), "idle: Done so far.");
+    worker.wait_for_idle_session();
+    worker.stop();
+}
+
+#[test]
+fn an_agy_turn_that_fails_before_any_hook_blocks_with_its_error() {
+    let dir = TempDir::new().unwrap();
+    // "no model"
+    let worker = Worker::started(dir.path(), &["working", "error:msg=bm8gbW9kZWw="]);
+    worker.busy(Busy::Typed);
+
+    worker.cue(0);
+    worker.cue(1);
+
+    let failed = worker.wait_for(State::Blocked);
+    assert_eq!(failed.blocker.as_deref(), Some("turn failed: no model"));
+    worker.wait_for_idle_session();
+    worker.stop();
+}
+
+#[test]
+fn a_rest_after_agys_stop_hook_changes_nothing() {
+    for rest in ["done:msg=b2s=", "error:msg=b2s=", "idle"] {
+        let dir = TempDir::new().unwrap();
+        let worker = Worker::in_a_turn(dir.path(), &["working", rest]);
+        worker.cue(0);
+        worker.hook(EventKind::Idle {
+            note: "All built.".into(),
+        });
+        worker.busy(Busy::Idle);
+        let events = worker.store.events(worker.id).unwrap().len();
+
+        worker.cue(1);
+        thread::sleep(WATCH_EVERY * 3);
+
+        assert_eq!(
+            worker.store.events(worker.id).unwrap().len(),
+            events,
+            "{rest}"
+        );
+        worker.stop();
+    }
+}
+
+/// An agy master in a turn its hooks began, its folder for the cues.
+fn master_in_a_turn(
+    dir: &Path,
+    reports: &[&str],
+) -> (Store, (ServerPaths, thread::JoinHandle<Result<()>>)) {
+    let store = Store::at(dir.to_path_buf());
+    let server = start_with(dir, cued_agy(dir, reports));
+    wait_until("the master never started", || dir.join("started").exists());
+    store.set_busy(&Waiter::Master, Busy::Turn).unwrap();
+    let working = MasterTurn {
+        state: State::Working,
+        at: 1,
+    };
+    store.set_master_turn(&working).unwrap();
+    (store, server)
+}
+
+fn wait_for_master(store: &Store, state: State) {
+    wait_until(&format!("the master never showed {state:?}"), || {
+        store.master_turn().map(|turn| turn.state) == Some(state)
+    });
+}
+
+#[test]
+fn an_esc_in_an_agy_master_makes_its_turn_idle() {
+    let dir = TempDir::new().unwrap();
+    let (store, (paths, handle)) = master_in_a_turn(dir.path(), &["working", "idle"]);
+
+    for cue in ["0", "1"] {
+        fs::write(dir.path().join(cue), "").unwrap();
+    }
+
+    wait_for_master(&store, State::Idle);
+    wait_until("the master stayed busy", || {
+        store.busy(&Waiter::Master) == Busy::Idle
+    });
+    stop(&paths, handle);
+}
