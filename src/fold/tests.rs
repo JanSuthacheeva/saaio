@@ -2002,3 +2002,112 @@ fn a_phase_skill_after_the_merge_request_runs_the_clock_again() {
         "until the request opened"
     );
 }
+
+mod live {
+    use super::*;
+    use crate::live::{Call, Context, Live};
+    use crate::store::FlowLog;
+    use crate::view::{ContextUse, Level};
+
+    fn seen(events: Vec<Event>) -> FlowView {
+        let log = FlowLog {
+            id: fixtures::flow_id("shop"),
+            events,
+            beat: None,
+            live: Live {
+                call: Some(Call {
+                    id: "toolu_1".into(),
+                    text: "running cargo test".into(),
+                    at: 2,
+                }),
+                context: Context::of(41, 100, 2),
+            },
+        };
+        views(&[log], 10).remove(0)
+    }
+
+    #[test]
+    fn a_working_flow_shows_its_call_and_its_context_use() {
+        let flow = seen(vec![started(0), at(1, EventKind::Working)]);
+
+        assert_eq!(flow.call.as_deref(), Some("running cargo test"));
+        assert_eq!(
+            flow.context,
+            Some(ContextUse {
+                percent: 41,
+                tokens: 41
+            })
+        );
+    }
+
+    #[test]
+    fn a_delegated_flow_shows_its_call() {
+        let delegated = EventKind::Delegated {
+            description: "review".into(),
+        };
+
+        assert!(seen(vec![started(0), at(1, delegated)]).call.is_some());
+    }
+
+    #[test]
+    fn a_flow_that_stopped_or_waits_for_its_turn_shows_no_call_but_its_context_use() {
+        let idle = EventKind::Idle {
+            note: "done".into(),
+        };
+        let waiting = EventKind::Waiting {
+            question: "which?".into(),
+            questions: Vec::new(),
+            permission: false,
+        };
+        let blocked = EventKind::Blocked { reason: "x".into() };
+        let turn = EventKind::TurnWaiting {
+            command: "cargo test".into(),
+            holder: "csv".into(),
+        };
+        for kind in [idle, waiting, blocked, turn] {
+            let flow = seen(vec![started(0), at(1, kind.clone())]);
+
+            assert_eq!(flow.call, None, "{kind:?}");
+            assert!(flow.context.is_some(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_finished_flow_shows_neither() {
+        let flow = seen(vec![started(0), at(1, EventKind::Ended)]);
+
+        assert_eq!((flow.call, flow.context), (None, None));
+    }
+
+    #[test]
+    fn a_flow_without_a_call_or_a_context_use_shows_none() {
+        let log = FlowLog {
+            id: fixtures::flow_id("shop"),
+            events: vec![started(0)],
+            beat: None,
+            live: Live::default(),
+        };
+        let flow = views(&[log], 10).remove(0);
+
+        assert_eq!((flow.call, flow.context), (None, None));
+    }
+
+    #[test]
+    fn a_context_use_is_more_pressing_the_fuller_it_is() {
+        let level = |percent| ContextUse { percent, tokens: 0 }.level();
+
+        assert_eq!(
+            [0, 49, 50, 79, 80, 89, 90, 100].map(level),
+            [
+                Level::Low,
+                Level::Low,
+                Level::Mid,
+                Level::Mid,
+                Level::High,
+                Level::High,
+                Level::Critical,
+                Level::Critical
+            ]
+        );
+    }
+}

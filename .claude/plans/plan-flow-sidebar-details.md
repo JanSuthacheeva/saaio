@@ -136,7 +136,8 @@ fn with_live(view: FlowView, live: &Live) -> FlowView;
 
 ```rust
 pub const VIEW_VERSION: u32 = 5;
-// FlowView gains, both left out of JSON when None:
+// FlowView gains, both null in JSON when None, as its other optional fields (postcard
+// cannot skip a field):
 pub call: Option<String>,
 pub context: Option<ContextUse>,
 pub struct ContextUse { pub percent: u8, pub tokens: u64 }
@@ -214,7 +215,8 @@ impl Sidebar<'_> {
 - `flows/<id>.call`: `{"id":"toolu_01..","text":"running cargo test","at":1797..}`; absent when
   nothing runs.
 - `flows/<id>.context`: `{"percent":41,"tokens":60970,"at":1797..}`.
-- `--json` per flow: `"call"`, `"context": {"percent","tokens"}`; `version` 5.
+- `--json` per flow: `"call"`, `"context": {"percent","tokens"}`, each null when unknown;
+  `version` 5.
 - Claude Code `--settings`: `"statusLine": {"type":"command","command":"'<exe>' statusline"}`.
 
 ## Call chains
@@ -288,7 +290,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 - [x] Add `src/live.rs` (`Call`, `Context`, `Live`, `Context::of`) with unit tests
 - [x] Add `Store::call`, `set_call`, `forget_call`, `context`, `set_context`, `FlowLog::live` in `logs`, both files in `stamps` and `remove`, with tests
-- [ ] Add `FlowView::call`, `context`, `ContextUse`, `Level`, `VIEW_VERSION` 5 and `fold::with_live` in `views`, with tests per state
+- [x] Add `FlowView::call`, `context`, `ContextUse`, `Level`, `VIEW_VERSION` 5 and `fold::with_live` in `views`, with tests per state
 
 ### Adapters
 

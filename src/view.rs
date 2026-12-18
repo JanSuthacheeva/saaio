@@ -9,7 +9,7 @@ use crate::id::{FlowId, SessionId};
 use crate::text::{LIST_TEXT_LIMIT, truncated};
 use crate::workflow::{Phase, Workflow};
 
-pub const VIEW_VERSION: u32 = 4;
+pub const VIEW_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +77,40 @@ pub struct FlowView {
     /// The last setup run: None when the repo has no .saaio/setup or the flow predates this.
     #[serde(default)]
     pub setup: Option<SetupRun>,
+    /// The tool call its session runs: "running cargo test"; None when none runs.
+    #[serde(default)]
+    pub call: Option<String>,
+    /// How full its session's context is; None until its harness said.
+    #[serde(default)]
+    pub context: Option<ContextUse>,
+}
+
+/// How full a session's context is: `percent` of the point where its harness compacts by itself,
+/// else of the model's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextUse {
+    pub percent: u8,
+    pub tokens: u64,
+}
+
+/// How pressing a context use is: below 50 percent, below 80, below 90, from 90.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Low,
+    Mid,
+    High,
+    Critical,
+}
+
+impl ContextUse {
+    pub fn level(&self) -> Level {
+        match self.percent {
+            0..50 => Level::Low,
+            50..80 => Level::Mid,
+            80..90 => Level::High,
+            _ => Level::Critical,
+        }
+    }
 }
 
 /// A run of the repo's .saaio/setup: why it failed (None when it passed), where its whole output
@@ -447,6 +481,8 @@ mod tests {
             services: None,
             turn: None,
             setup: None,
+            call: None,
+            context: None,
         }
     }
 
@@ -464,7 +500,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
 
         assert!(
-            json.trim_start().starts_with("{\n  \"version\": 4,"),
+            json.trim_start().starts_with("{\n  \"version\": 5,"),
             "{json}"
         );
         assert_eq!(value["needsYou"], 1);
@@ -472,6 +508,8 @@ mod tests {
         assert_eq!(flow["state"], "not-responding");
         assert_eq!(flow["phase"], "merge-request");
         assert_eq!(flow["mergeRequest"], serde_json::Value::Null);
+        assert_eq!(flow["call"], serde_json::Value::Null);
+        assert_eq!(flow["context"], serde_json::Value::Null);
         assert_eq!(flow["merged"], false);
         assert_eq!(flow["startedAt"], 1);
         assert_eq!(flow["tasks"]["total"], 9);
