@@ -56,6 +56,9 @@ fn own(command: &str, exe: &Path) -> bool {
     let Some(program) = command.trim().strip_suffix("statusline") else {
         return false;
     };
+    if !program.ends_with(char::is_whitespace) {
+        return false;
+    }
     let program = Path::new(program.trim().trim_matches(['\'', '"']));
     program == exe || program.file_name().is_some_and(|name| name == "saaio")
 }
@@ -188,6 +191,10 @@ mod tests {
             "saaio status",
             "my-saaio-line.sh",
             "echo saaio statusline x",
+            "statusline",
+            "saaiostatusline",
+            "~/bin/saaiostatusline",
+            "saaio my-statusline",
         ] {
             assert_eq!(
                 users(&[line(other), far.clone()], Path::new(EXE)),
@@ -195,6 +202,11 @@ mod tests {
                 "{other}"
             );
         }
+        assert_eq!(
+            users(&[line("statusline"), far], Path::new("")),
+            Some("statusline"),
+            "with no path of this binary"
+        );
     }
 
     #[test]
