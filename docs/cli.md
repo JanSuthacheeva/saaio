@@ -105,10 +105,10 @@ bin: ~/.local/bin/saaio
 description: "Tracks parallel feature flows: what each is doing, where it is blocked, how far it got"
 count: 3
 needs_you: 2
-flows[3]{name,kind,state,phase,tasks,age,services,turn}:
-  shop-221,feature,waiting,plan,"",2s,"",""
-  shop-217,fix,blocked,implement,4/9,2s,"",""
-  scratch,"",idle,"","",11s,"",""
+flows[3]{name,kind,state,phase,tasks,context,age,services,turn}:
+  shop-221,feature,waiting,plan,"",12%,2s,"",""
+  shop-217,fix,blocked,implement,4/9,41%,2s,"",""
+  scratch,"",idle,"","","",11s,"",""
 blockers[2]{name,blocker}:
   shop-221,Should refunds count against the original order's totals or the refund date's?
   shop-217,"Task 5: the migration needs a default value"
@@ -287,6 +287,8 @@ Some fields show only when they apply:
 | `questions`, `options` | while the worker waits on a question dialog: each question with its header and whether it takes `one` option or `several`, then each option's label and description by question number |
 | `delegate` | while a subagent works (what the worker handed to it) |
 | `tasks` | with task counts |
+| `doing` | while a tool call runs: `running cargo test`, `editing src/export.rs` |
+| `context` | once the harness reported it: how full the worker's context is, `41% (82113 tokens)`. The list shows the percent in its `context` column. See [ui.md](ui.md#context-use) for what 100% means per harness. |
 | `review`, `merge_request` | once reported |
 | `merged` | once the merge request is merged |
 | `branch`, `worktree`, `worktree_exists` | for a flow with a worktree. `worktree_exists` is false once the folder is gone. |
@@ -711,6 +713,7 @@ and are not for manual use:
 | `saaio server` | `saaio`, when it opens the UI and no server runs. Owns every session. Log: `server.log` ([files.md](files.md)). |
 | `saaio hook claude-code`, `saaio hook codex`, `saaio hook agy` | the hooks saaio adds to each worker. Reads the hook's event on stdin (an event over 16 MiB is skipped) and reports what changes the flow. Prints nothing to stdout, except for agy its one JSON answer, never fails a worker's turn. Its errors go to `server.log`. For Codex, exits 2 at Stop to hand over news. |
 | `saaio turn` | `saaio hook`, once a worker's heavy command took the project's turn. Keeps it while the run lasts, then exits, which frees it. Says why in `server.log`. |
+| `saaio statusline` | the status line of a Claude Code worker or plain session. Reads Claude Code's status on stdin, keeps the flow's context use, then runs your own status line with the same input and prints its output ([agents.md](agents.md#status-line)). Its errors go to `server.log`. |
 | `saaio wait [--master]` | Claude Code sessions, as a background hook. Sleeps until there is news for the session, prints it to stderr and exits 2, which wakes the session. `--master` waits for the master's news. |
 
 ## Output, errors and exit codes
@@ -810,10 +813,10 @@ So `saaio status --all` shows every project's flows at once:
 $ saaio status --all
 count: 3
 needs_you: 2
-flows[3]{project,name,kind,state,phase,tasks,age,services,turn}:
-  shop,shop-221,feature,waiting,plan,"",2s,"",""
-  shop,shop-217,fix,blocked,implement,4/9,2s,"",""
-  shop,scratch,"",idle,"","",11s,"",""
+flows[3]{project,name,kind,state,phase,tasks,context,age,services,turn}:
+  shop,shop-221,feature,waiting,plan,"",12%,2s,"",""
+  shop,shop-217,fix,blocked,implement,4/9,41%,2s,"",""
+  shop,scratch,"",idle,"","","",11s,"",""
 blockers[2]{project,name,blocker}:
   shop,shop-221,Should refunds count against the original order's totals or the refund date's?
   shop,shop-217,"Task 5: the migration needs a default value"

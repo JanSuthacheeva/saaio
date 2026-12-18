@@ -42,7 +42,7 @@ The session in view takes most of the screen, and the sidebar lists every sessio
 | pane (left) | the session in view. The master when the UI opens. Receives all typing except the [prefix key](#keys). |
 | title row (above the pane) | worker: state, name, steps, phase, branch, slot. Plain session: state, name, folder. Master: branch, plus folder while the sidebar is folded. Notices on the right, such as a theme error or "starting the flow…", else mismatched binaries (`server is saaio 0.1.1: saaio --stop`, `another saaio first on PATH`), else a newer release: `0.1.1 is out: saaio update` ([cli.md](cli.md#saaio-update)). |
 | sidebar (right) | every session, see below |
-| rail | the folded sidebar: numbers and marks only. Below 110 columns, or `C-space b`. The title row then names the first flow that needs you and is not in view. |
+| rail | the folded sidebar: numbers and marks, and a tile for [how full each worker's context is](#context-use). Below 110 columns, or `C-space b`. The title row then names the first flow that needs you and is not in view. |
 
 ### Sidebar
 
@@ -59,13 +59,16 @@ The workers and plain sessions follow, grouped so the ones that need you are on 
 | RUNNING | working, or a subagent is |
 | DONE | finished, a research flow that answered, or ended |
 
-Each session takes three lines:
+Each session takes up to four lines:
 
-| Row line | Content |
+| Line | Content |
 | --- | --- |
-| 1 | number (`1` is the top), state, name, agent (after the kind for one other than feature: `fix claude`), age |
-| 2 | steps (`●───●───○───○`), phase, task count. `waits turn` in place of the phase while a heavy command waits for another worker's run ([repository.md](repository.md#heavy-commands)). Once finished: its merge request (`PR #42`, `merged`) or its state, and how long it took. Plain session: its state, such as `idle`. |
-| 3 | what it asks or does; while it waits its turn, whose run: `after shop-42: pint`; while its setup failed, `setup failed: <last line>` in the blocked color ([repository.md](repository.md#when-setup-or-teardown-fails)) |
+| name | number (`1` is the top), state, name, agent (after the kind for one other than feature: `fix claude`), age |
+| context | how full its context is, as a line and a percent ([Context use](#context-use)). Only once its harness reported it. |
+| steps | steps (`●───●───○───○`), phase, and how long it has worked in that phase (`implement 12m`). `waits turn` in place of the phase while a heavy command waits for another worker's run ([repository.md](repository.md#heavy-commands)). Once finished: its merge request (`PR #42`, `merged`) or its state, and how long it took. Plain session: its state, such as `idle`. |
+| note | what it asks or does: its question, the subagent it waits for, the tool call it runs now (`running cargo test`, `editing src/export.rs`), else what it last said; while it waits its turn, whose run: `after shop-42: pint`; while its setup failed, `setup failed: <last line>` in the blocked color ([repository.md](repository.md#when-setup-or-teardown-fails)) |
+
+The plan's task count is on the [board](#the-board) and in `saaio status`.
 
 Rows that do not fit end in `… N more`. The mark beside each name tells you its state:
 
@@ -78,7 +81,32 @@ Rows that do not fit end in `… N more`. The mark beside each name tells you it
 | `✓` | done |
 | `○` faint | ended |
 | `exited`, in place of the age | the session's process ended |
-| `failed`, in place of the age | the session could not start. Line 3 says why. |
+| `failed`, in place of the age | the session could not start. The note line says why. |
+
+### Context use
+
+A worker's context line shows how much of its context is used, so you see who needs `/compact`
+soon. The line and its percent change color as it fills:
+
+| Use | Color |
+| --- | --- |
+| below 80% | the done color, the percent faint |
+| 80% to 89% | the waiting color |
+| 90% and up | the blocked color |
+
+On the rail the same shows as one tile (`■`) per worker: faint below 50%, then the three colors
+above. A session whose harness has not reported its context yet has no line and no tile.
+
+What 100% means depends on the harness, since each reports something else:
+
+| Harness | 100% is | Read from |
+| --- | --- | --- |
+| Claude Code | the size at which it compacts on its own | its status line, after every reply ([agents.md](agents.md#status-line)) |
+| Codex | the model's whole context window | the session's rollout, at every hook |
+| agy | 256,000 tokens, where it summarises the conversation by default | the session's transcript, at every hook |
+
+`saaio status <flow>` prints the same as `context: 41% (82113 tokens)`
+([cli.md](cli.md#saaio-status)).
 
 ## Keys
 

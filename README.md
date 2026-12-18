@@ -155,10 +155,10 @@ suggested next commands:
 $ saaio status
 count: 3
 needs_you: 2
-flows[3]{name,kind,state,phase,tasks,age,services,turn}:
-  shop-221,feature,waiting,plan,"",2s,"",""
-  shop-217,fix,blocked,implement,4/9,2s,"",""
-  scratch,"",idle,"","",11s,"",""
+flows[3]{name,kind,state,phase,tasks,context,age,services,turn}:
+  shop-221,feature,waiting,plan,"",12%,2s,"",""
+  shop-217,fix,blocked,implement,4/9,41%,2s,"",""
+  scratch,"",idle,"","","",11s,"",""
 blockers[2]{name,blocker}:
   shop-221,Should refunds count against the original order's totals or the refund date's?
   shop-217,"Task 5: the migration needs a default value"
