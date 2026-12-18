@@ -77,7 +77,10 @@ pub fn run(_args: &Args, ctx: &Context) -> Document {
         return Document::Silent;
     };
     match process::output_with_input(command, dir, INSIDE_ENV, &input, LIMIT) {
-        Ok(printed) => Document::Text(printed.trim_end_matches('\n').to_string()),
+        Ok(printed) => match printed.trim_end_matches('\n') {
+            "" => Document::Silent,
+            line => Document::Text(line.to_string()),
+        },
         Err(error) => {
             log(&format!("the status line `{command}`: {error:#}"));
             Document::Silent

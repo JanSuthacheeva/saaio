@@ -436,6 +436,10 @@ first review above stands as it is; its three open points that were built are cl
   shell command rests on the implementer's check with real workers, which this review did not
   repeat. Recommendation: accept; a harness release that changes it shows as a stale row only.
 
+After the second review: a user's status line that prints nothing now leaves nothing printed
+(`Document::Silent`, with a CLI test); the other two open points are accepted as recommended,
+unless the user decides otherwise at the merge request.
+
 #### Where to look
 
 1. `src/cli/commands/statusline.rs` `run`: the guard first, then which folder (`project_dir`,

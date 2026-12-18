@@ -236,3 +236,14 @@ fn a_status_line_of_the_users_that_runs_saaio_statusline_inside_runs_once() {
     assert!(output.status.success());
     assert_eq!(stdout(&output).trim(), "");
 }
+
+#[test]
+fn a_status_line_of_the_users_that_prints_nothing_leaves_nothing_printed() {
+    let home = TempDir::new().unwrap();
+    users_line(home.path(), "true");
+
+    let output = statusline(home.path(), None, &input());
+
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), "");
+}
