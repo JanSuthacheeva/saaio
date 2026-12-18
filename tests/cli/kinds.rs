@@ -302,7 +302,10 @@ fn status_shows_each_flows_kind() {
     let board: serde_json::Value =
         serde_json::from_slice(&lab.run(&["status", "--json"]).stdout).unwrap();
 
-    assert!(list.contains("{name,kind,state,phase,tasks,context,age"), "{list}");
+    assert!(
+        list.contains("{name,kind,state,phase,tasks,context,age"),
+        "{list}"
+    );
     assert!(list.contains("  shop-230,fix,working,"), "{list}");
     assert!(list.contains("  shop-231,feature,working,"), "{list}");
     assert!(detail.contains("\nkind: fix\n"), "{detail}");
