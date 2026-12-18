@@ -127,4 +127,20 @@ mod tests {
         assert_eq!(users(&[off, far.clone()]), None);
         assert_eq!(users(&[empty, far]), None);
     }
+
+    mod properties {
+        use proptest::prelude::*;
+
+        use crate::fuzzing;
+        use crate::strategies;
+
+        proptest! {
+            #[test]
+            fn any_input_reads_as_a_percentage_or_none(
+                text in prop_oneof![strategies::hook_payload("claude-code"), strategies::text()],
+            ) {
+                fuzzing::status_line(&text);
+            }
+        }
+    }
 }

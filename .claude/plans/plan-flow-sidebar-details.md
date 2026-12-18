@@ -299,7 +299,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 - [x] Add `CallEdge`, `Adapter::call` and the three `live::call` with tests on recorded payloads
 - [x] Add `Adapter::context`, `codex::live::context` and `agy::live::context` with a recorded Codex `token_count` rollout and agy's transcript
 - [x] Add `claude_code::status_line` (`entry`, `context`, `users`), `entry` in `settings` and `plain_settings`, with a recorded status line input
-- [ ] Extend the hook oracles in `fuzzing.rs` with `call` and `context`, add the `status_line` oracle, its strategy and `.fuzz` target
+- [x] Extend the hook oracles in `fuzzing.rs` with `call` and `context`, add the `status_line` oracle, its strategy and `.fuzz` target
 
 ### Commands
 
