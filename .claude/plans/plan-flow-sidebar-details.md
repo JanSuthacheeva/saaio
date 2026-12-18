@@ -312,10 +312,10 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 - [x] Add `Glyphs::meter`, `Glyphs::tile`, `Theme::level_style` with tests
 - [x] Add `sidebar/meter.rs` (`meter`, `tile`) with unit tests
-- [ ] Rework `flow_rows` (meter row, phase time in place of the task count) and `note` (the call), update tests and golden files
-- [ ] Draw the tile on the rail, update its tests and golden files
+- [x] Rework `flow_rows` (meter row, phase time in place of the task count) and `note` (the call), update tests and golden files
+- [x] Draw the tile on the rail, update its tests and golden files
 
 ### Finish
 
-- [ ] Update the docs: UI docs, `docs/cli.md`, CHANGELOG, HANDOVER, CLAUDE.md
-- [ ] End-to-end check on a scratch store: a Claude Code worker shows the context line, the running call and the user's own status line in its pane; a Codex and an agy worker show line and call; the rail shows tiles; `saaio status --json` carries `call` and `context`
+- [x] Update the docs: UI docs, `docs/cli.md`, CHANGELOG, HANDOVER, CLAUDE.md
+- [x] End-to-end check on a scratch store: a Claude Code worker shows the context line, the running call and the user's own status line in its pane; a Codex and an agy worker show line and call; the rail shows tiles; `saaio status --json` carries `call` and `context`
