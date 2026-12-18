@@ -490,6 +490,28 @@ fn an_answer_that_asks_waits_for_the_person() {
 }
 
 #[test]
+fn a_question_followed_by_its_options_waits_for_the_person() {
+    let text = "Which of these would you like me to do?\n\n\
+                1. Count the fuzz targets in `.fuzz/fuzz_targets`\n\
+                2. Count the files in `src/adapter`";
+
+    assert_eq!(
+        translate(
+            &fixture("stop"),
+            &phases(),
+            &transcript("transcript_question_list")
+        ),
+        after_session(
+            6,
+            vec![
+                answer_of(text),
+                EventKind::waiting("Which of these would you like me to do?")
+            ]
+        )
+    );
+}
+
+#[test]
 fn a_stop_a_hook_continued_ends_its_turn_like_any_other() {
     let payload = fixture("stop_continued");
     let reader = transcript("transcript_answer");

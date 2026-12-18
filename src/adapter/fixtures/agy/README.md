@@ -1,7 +1,7 @@
 # agy fixtures
 
 Hook payloads and transcripts recorded with Antigravity CLI (agy) 1.5.30 on 2026-12-13 and
-2026-12-16, and 1.5.32 on 2026-12-17, hooks from a workspace's `.agents/hooks.json`. The home folder is `/Users/jan`, the
+2026-12-16, 1.5.32 on 2026-12-17, and 1.6.0 on 2026-12-18, hooks from a workspace's `.agents/hooks.json`. The home folder is `/Users/jan`, the
 workspace `/work/shop`, and every conversation id a fixed UUID. A `transcript_*.jsonl` is the file
 a payload's `transcriptPath` names (`transcript_full.jsonl`) as it stood when that hook ran.
 
@@ -11,6 +11,11 @@ a payload's `transcriptPath` names (`transcript_full.jsonl`) as it stood when th
   `post_invocation.json`, `stop.json` with `transcript_answer.jsonl`
 - `pre_invocation_second.json` with `transcript_typed_second.jsonl`: the next prompt of the same
   conversation, typed after an answer
+
+## A question in plain text
+
+- `transcript_question_list.jsonl`: a worker's answer that asks, then lists the options as a
+  numbered list, with no ask_question call; the tests read it at `stop.json`
 
 ## Tools (conversations ...02 and ...04)
 
