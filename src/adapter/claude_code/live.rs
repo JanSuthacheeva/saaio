@@ -5,8 +5,9 @@ use serde_json::Value;
 use crate::adapter::CallEdge;
 use crate::adapter::calls::{Tool, doing};
 
-/// The main agent's tool call a payload begins (PreToolUse) or ends (PostToolUse); None for any
-/// other payload, for a subagent's (agent_id set) and for one without the call's id.
+/// The main agent's tool call a payload begins (PreToolUse) or ends (PostToolUse, or
+/// PostToolUseFailure for one that failed, which has no PostToolUse); None for any other payload,
+/// for a subagent's (agent_id set) and for one without the call's id.
 pub fn call(payload: &Value) -> Option<CallEdge> {
     if payload.get("agent_id").is_some() {
         return None;
@@ -46,7 +47,7 @@ pub fn call(payload: &Value) -> Option<CallEdge> {
                 text: doing(tool, target, cwd),
             })
         }
-        "PostToolUse" => Some(CallEdge::Ended { id }),
+        "PostToolUse" | "PostToolUseFailure" => Some(CallEdge::Ended { id }),
         _ => None,
     }
 }
@@ -81,6 +82,19 @@ mod tests {
         );
         assert_eq!(
             call(&fixture("post_write")),
+            Some(CallEdge::Ended {
+                id: "toolu_01QcJGBeKRLcoisf4eQ4hAqn".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_tool_call_that_failed_ends_too() {
+        let mut failed = fixture("post_write");
+        failed["hook_event_name"] = "PostToolUseFailure".into();
+
+        assert_eq!(
+            call(&failed),
             Some(CallEdge::Ended {
                 id: "toolu_01QcJGBeKRLcoisf4eQ4hAqn".into()
             })

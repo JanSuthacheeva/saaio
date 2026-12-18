@@ -936,6 +936,26 @@ fn a_tool_call_shows_while_it_runs_and_is_gone_once_it_ended() {
 }
 
 #[test]
+fn a_tool_call_that_failed_is_gone_too() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PreToolUse", "toolu_1", "cargo test"),
+    );
+    assert_eq!(flow_json(home.path())["call"], "running cargo test");
+
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PostToolUseFailure", "toolu_1", "cargo test"),
+    );
+
+    assert_eq!(flow_json(home.path())["call"], serde_json::Value::Null);
+}
+
+#[test]
 fn of_two_calls_at_once_the_later_one_stays_when_the_earlier_ends() {
     let home = TempDir::new().unwrap();
     let id = new_flow(home.path(), "shop-221");

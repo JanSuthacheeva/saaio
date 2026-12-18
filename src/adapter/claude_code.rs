@@ -15,10 +15,11 @@ use crate::event::{Choice, EventKind, Question};
 use crate::workflow::Workflow;
 
 /// The hook events saaio listens to.
-const EVENTS: [&str; 10] = [
+const EVENTS: [&str; 11] = [
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
+    "PostToolUseFailure",
     "PermissionRequest",
     "Stop",
     "StopFailure",
@@ -99,7 +100,7 @@ fn report_hooks(flow_exe: &Path) -> serde_json::Map<String, Value> {
                 HOOK_TIMEOUT_SECS
             };
             let hooks = json!([handler(timeout)]);
-            let entry = if event.ends_with("ToolUse") || *event == "PermissionRequest" {
+            let entry = if event.contains("ToolUse") || *event == "PermissionRequest" {
                 json!({ "matcher": "*", "hooks": hooks })
             } else {
                 json!({ "hooks": hooks })

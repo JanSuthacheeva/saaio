@@ -521,8 +521,10 @@ fn wires_every_event_to_flow_hook_claude_code() {
         assert_eq!(handler["command"], "/bin/saaio", "{event}");
         assert_eq!(handler["args"], json!(["hook", "claude-code"]), "{event}");
     }
-    assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-    assert_eq!(EVENTS.len(), 10);
+    for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+        assert_eq!(settings["hooks"][event][0]["matcher"], "*", "{event}");
+    }
+    assert_eq!(EVENTS.len(), 11);
     for event in ["Stop", "StopFailure", "Interrupt"] {
         assert_eq!(settings["hooks"][event][0].get("matcher"), None, "{event}");
     }

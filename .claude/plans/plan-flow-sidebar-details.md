@@ -91,7 +91,9 @@ const CHECKPOINT_AT: u64 = 256_000;                                        // ag
 Tools: Claude Code `Bash` Shell, `Edit|Write|NotebookEdit` Edit, `Read`, `Grep|Glob` Search,
 `WebFetch|WebSearch` Fetch, `Agent|Task` Agent; Codex `Bash`, `apply_patch` Edit, `*spawn_agent`
 Agent; agy `run_command`, `write_file|edit_file`, `read_file`, `invoke_subagent`. Began at
-PreToolUse, Ended at PostToolUse. Id: `tool_use_id` (agy `toolCall.id`); no id, no call.
+PreToolUse, Ended at PostToolUse; for Claude Code also at PostToolUseFailure, which a failed call
+runs in place of PostToolUse (2.1.352) and which joins its `EVENTS`, so the master's settings
+carry it too. Id: `tool_use_id` (agy `toolCall.id`); no id, no call.
 
 ### `src/adapter/claude_code/status_line.rs` (new, pure)
 
