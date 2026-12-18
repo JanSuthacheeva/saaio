@@ -132,3 +132,38 @@ outside the module changes: `pub fn turn_end(answer: &str) -> EventKind`.
 - [x] End-to-end: run the reproduction again and see `state: waiting`, the timeline's
   `waiting: Which of these would you like me to do?` (or the agy wording of the day, a question
   followed by its options) and a `waiting` event after the `answer` in the log
+
+## Review
+
+Reviewed 2026-12-18 in an isolated context against main (5 commits, d834f89..594ed85).
+
+**Fixed** - nothing; no finding was proven wrong against the plan.
+
+**Open**
+
+- A lead-in that asks anywhere in its line counts (as the plan assumes), so a rhetorical question
+  before a closing list waits: "## Summary\n\nWhy did it fail? The cache was stale.\n\n- fixed
+  the cache\n- added a test" gives `waiting: Why did it fail?`, and "Done. Is that all? Yes,
+  here are the changes:\n\n- a\n- b" gives `waiting: Is that all?` (both shown by a probe run).
+  The last line has the same rule today, but a summary that ends in a list of changes is common.
+  Recommendation: keep it for now. It is rare, a false `waiting` is safer than a false `done`,
+  and the plan's "Which one? Options:" case needs the looser rule. Revisit if real summaries
+  start reading as waiting.
+- Indented lines count as list lines even when no item comes before them, so a 4-space code
+  block after a question waits ("Should I go on?\n\n    cargo test" -> `waiting`, before:
+  `idle cargo test`). This reads as intended: the turn did ask. No change.
+- Not covered, as before the fix: `1)` items, task lists are covered ("- [ ] a" waits), and
+  tables are not lists ("Which one?\n\n| a | b |..." stays idle). A question, its options and
+  then a closing remark ("...\n2. B\n\nI lean A.") stays idle, as the plan's rule says.
+
+**Where to look**
+
+1. `src/adapter/answer.rs` `turn_end` -> `lead_in`: the walk back over the closing list, where
+   `listed` treats any indented line as part of the list and code stops the walk.
+2. `src/adapter/claude_code.rs:313` and `src/adapter/agy.rs:245`: a question before its options
+   now wins over `delegated` while subagents run (tested for Claude Code).
+3. Skim: the agy fixture and its test, docs/flows.md, CHANGELOG, CLAUDE.md's plan list.
+
+**Checks** - `cargo test --all-features`, clippy and `cargo fmt --check` passed at 594ed85; the
+review changed no code. No security review tool ran (the change is a pure string parser with no
+I/O); reviewed by hand for that.
