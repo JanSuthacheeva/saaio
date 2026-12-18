@@ -18,6 +18,7 @@ pub use answer::turn_end;
 use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
+use crate::live::Context;
 use crate::program_status::{Need, Status};
 use crate::workflow::Workflow;
 
@@ -460,6 +461,16 @@ impl Adapter {
             Adapter::ClaudeCode => claude_code::live::call(payload),
             Adapter::Codex => codex::live::call(payload),
             Adapter::Agy => agy::live::call(payload),
+        }
+    }
+
+    /// The session's context use as its transcript stands at this payload; None for a harness
+    /// that reports it another way (Claude Code's status line) and when nothing is recorded yet.
+    pub fn context(self, payload: &Value, last_line: &LineReader, now: u64) -> Option<Context> {
+        match self {
+            Adapter::ClaudeCode => None,
+            Adapter::Codex => codex::live::context(payload, last_line, now),
+            Adapter::Agy => agy::live::context(payload, last_line, now),
         }
     }
 
