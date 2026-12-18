@@ -1,5 +1,7 @@
 //! Claude Code's `--settings` hooks and its hook events -> flow events and turns (pure)
 
+pub mod live;
+
 use std::path::Path;
 
 use semver::Version;

@@ -82,8 +82,9 @@ impl Adapter {
 ### `src/adapter/claude_code/live.rs`, `codex/live.rs`, `agy/live.rs` (new, pure)
 
 ```rust
-pub(super) fn call(payload: &Value) -> Option<CallEdge>;                  // each
-pub(super) fn context(payload: &Value, last_line: &LineReader, now: u64) -> Option<Context>; // codex, agy
+// `pub mod live` with `pub fn`: adapter.rs, the grandparent, calls them
+pub fn call(payload: &Value) -> Option<CallEdge>;                  // each
+pub fn context(payload: &Value, last_line: &LineReader, now: u64) -> Option<Context>; // codex, agy
 const CHECKPOINT_AT: u64 = 256_000;                                        // agy
 ```
 
@@ -295,7 +296,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 ### Adapters
 
 - [x] Add `calls::Tool` and `calls::doing` with unit tests
-- [ ] Add `CallEdge`, `Adapter::call` and the three `live::call` with tests on recorded payloads
+- [x] Add `CallEdge`, `Adapter::call` and the three `live::call` with tests on recorded payloads
 - [ ] Add `Adapter::context`, `codex::live::context` and `agy::live::context` with a recorded Codex `token_count` rollout and agy's transcript
 - [ ] Add `claude_code::status_line` (`entry`, `context`, `users`), `entry` in `settings` and `plain_settings`, with a recorded status line input
 - [ ] Extend the hook oracles in `fuzzing.rs` with `call` and `context`, add the `status_line` oracle, its strategy and `.fuzz` target
