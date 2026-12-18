@@ -117,7 +117,7 @@ outside the module changes: `pub fn turn_end(answer: &str) -> EventKind`.
 
 ## Tasks
 
-- [ ] Add `waits_on_a_question_before_its_options` in `src/adapter/answer.rs` tests: the
+- [x] Add `waits_on_a_question_before_its_options` in `src/adapter/answer.rs` tests: the
   reproduction's answer gives `EventKind::waiting("Which of these would you like me to do?")`
   (fails today with `left: Idle { note: "Count the files in src/adapter" }`), a bulleted variant
   and one with an indented line under an item wait too, and "Changed three things:\n\n- a\n- b"
