@@ -26,8 +26,9 @@ const LIMIT: Duration = Duration::from_secs(5);
 pub struct Args {}
 
 /// `saaio statusline`: records the context use the input on stdin reports for the flow this
-/// session proves to be, then runs the user's own status line with the same input and prints its
-/// output. Each step fails apart from the other: nothing recorded still prints the user's line,
+/// session proves to be, then runs the user's own status line with the same input, in the folder
+/// the session started in (the input's workspace.project_dir, else this process's when it names none that exists), and prints
+/// its output. Each step fails apart from the other: nothing recorded still prints the user's line,
 /// and without one, or when it fails or passes LIMIT, it prints nothing. Errors go to server.log.
 pub fn run(_args: &Args, ctx: &Context) -> Document {
     let cwd = std::env::current_dir().ok();
@@ -46,22 +47,28 @@ pub fn run(_args: &Args, ctx: &Context) -> Document {
     {
         log(&format!("could not read the input: {error}"));
     }
+    let reported = serde_json::from_slice::<Value>(&input).ok();
     let flow = ctx.env.flow_id().and_then(|id| FlowId::parse(id).ok());
-    if let (Some(store), Some(id)) = (&store, flow)
+    if let (Some(store), Some(id), Some(reported)) = (&store, flow, &reported)
         && identity::proves(store, &Waiter::Flow(id), ctx.env.key())
-        && let Ok(reported) = serde_json::from_slice::<Value>(&input)
-        && let Err(error) = record(store, id, &reported, ctx.now())
+        && let Err(error) = record(store, id, reported, ctx.now())
     {
         log(&format!("{error:#}"));
     }
-    let Some(cwd) = cwd else {
+    // Where Claude Code reads the project's settings: never a folder the agent moved into.
+    let project = reported
+        .as_ref()
+        .and_then(status_line::project_dir)
+        .filter(|dir| dir.is_dir());
+    let Some(dir) = project.or(cwd.as_deref()) else {
         return Document::Silent;
     };
-    let settings = settings(&cwd, &ctx.env.claude_home());
-    let Some(command) = status_line::users(&settings) else {
+    let settings = settings(dir, &ctx.env.claude_home());
+    let exe = std::env::current_exe().unwrap_or_default();
+    let Some(command) = status_line::users(&settings, &exe) else {
         return Document::Silent;
     };
-    match process::output_with_input(command, &cwd, &input, LIMIT) {
+    match process::output_with_input(command, dir, &input, LIMIT) {
         Ok(printed) => Document::Text(printed.trim_end_matches('\n').to_string()),
         Err(error) => {
             log(&format!("the status line `{command}`: {error:#}"));
@@ -80,7 +87,7 @@ fn record(store: &Store, id: FlowId, input: &Value, now: u64) -> Result<()> {
     }
 }
 
-/// The settings a status line may come from, nearest first: the folder's
+/// The settings a status line may come from, nearest first: the project folder's
 /// .claude/settings.local.json and .claude/settings.json, then the Claude home's settings.json; a
 /// file that is missing or not JSON is left out.
 fn settings(cwd: &Path, claude_home: &Path) -> Vec<Value> {

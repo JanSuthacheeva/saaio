@@ -96,7 +96,10 @@ pub fn status_line(text: &str) {
     if let Some(context) = status_line::context(&input, 0) {
         assert!(context.percent <= 100, "{context:?}");
     }
-    if let Some(command) = status_line::users(std::slice::from_ref(&input)) {
+    let _ = status_line::project_dir(&input);
+    if let Some(command) =
+        status_line::users(std::slice::from_ref(&input), std::path::Path::new("saaio"))
+    {
         assert!(!command.trim().is_empty(), "{command:?}");
     }
 }

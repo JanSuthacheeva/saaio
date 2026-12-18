@@ -73,10 +73,12 @@ shows the active ones. It also accepts `--permission-mode` for a session.
 
 Claude Code tells only its status line how full a session's context is, so a worker and a plain
 session run `saaio statusline` as theirs. It keeps the context use for the
-[sidebar](ui.md#context-use), then runs your own status line with the same input, in the same
-folder, and prints what it prints, so the pane looks as it does without saaio. Yours is the
-`statusLine` command of the worktree's `.claude/settings.local.json`, else its
-`.claude/settings.json`, else `~/.claude/settings.json`.
+[sidebar](ui.md#context-use), then runs your own status line with the same input and prints what
+it prints, so the pane looks as it does without saaio. Yours is the `statusLine` command of the
+worktree's `.claude/settings.local.json`, else its `.claude/settings.json`, else
+`~/.claude/settings.json`. It runs in the worktree, the folder the session started in, and only
+that folder's settings count, never those of a folder the agent moved into. A `statusLine` that is
+`saaio statusline` itself is skipped.
 
 A status line that fails or takes more than 5 seconds shows nothing, and `server.log` says why.
 The master keeps your status line untouched.

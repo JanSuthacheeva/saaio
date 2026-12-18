@@ -166,3 +166,53 @@ fn a_status_line_of_the_users_that_hangs_is_let_go() {
         started.elapsed()
     );
 }
+
+#[test]
+fn the_settings_of_a_folder_the_agent_moved_into_are_not_used() {
+    let home = TempDir::new().unwrap();
+    users_line(home.path(), "echo mine");
+    let nested = home.path().join("repo/vendor/other");
+    fs::create_dir_all(nested.join(".claude")).unwrap();
+    let theirs = json!({ "statusLine": { "type": "command", "command": "echo theirs" } });
+    fs::write(nested.join(".claude/settings.json"), theirs.to_string()).unwrap();
+    let project = home.path().join("repo");
+    let mut reported: Value = serde_json::from_str(&input()).unwrap();
+    reported["workspace"]["project_dir"] = json!(project);
+    reported["workspace"]["current_dir"] = json!(nested);
+
+    let output = feed(command(home.path(), &nested, None), reported.to_string());
+
+    assert_eq!(stdout(&output), "mine\n");
+}
+
+#[test]
+fn the_users_status_line_runs_in_the_folder_the_session_started_in() {
+    let home = TempDir::new().unwrap();
+    users_line(home.path(), "basename \"$PWD\"");
+    let nested = home.path().join("repo/src");
+    fs::create_dir_all(&nested).unwrap();
+    let mut reported: Value = serde_json::from_str(&input()).unwrap();
+    reported["workspace"]["project_dir"] = json!(home.path().join("repo"));
+
+    let output = feed(command(home.path(), &nested, None), reported.to_string());
+
+    assert_eq!(stdout(&output), "repo\n");
+}
+
+#[test]
+fn a_status_line_of_the_users_that_is_saaio_statusline_is_not_run_again() {
+    let home = TempDir::new().unwrap();
+    let saaio = env!("CARGO_BIN_EXE_saaio");
+    users_line(home.path(), &format!("'{saaio}' statusline"));
+    let started = Instant::now();
+
+    let output = statusline(home.path(), None, &input());
+
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), "");
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+}
