@@ -287,7 +287,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 ### Data
 
 - [x] Add `src/live.rs` (`Call`, `Context`, `Live`, `Context::of`) with unit tests
-- [ ] Add `Store::call`, `set_call`, `forget_call`, `context`, `set_context`, `FlowLog::live` in `logs`, both files in `stamps` and `remove`, with tests
+- [x] Add `Store::call`, `set_call`, `forget_call`, `context`, `set_context`, `FlowLog::live` in `logs`, both files in `stamps` and `remove`, with tests
 - [ ] Add `FlowView::call`, `context`, `ContextUse`, `Level`, `VIEW_VERSION` 5 and `fold::with_live` in `views`, with tests per state
 
 ### Adapters
