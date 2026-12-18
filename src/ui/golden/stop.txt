@@ -6,16 +6,16 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                                                                                                             │     migration needs a default value f…
                                                                                                             │
                                                                                                             │ 2 ● shop-230            fix claude 31m
-                     ╭─ stop ─────────────────────────────────────────────────────────╮                     │     ●───○───○───○ plan
+                     ╭─ stop ─────────────────────────────────────────────────────────╮                     │     ●───○───○───○ plan 31m
                      │                                                                │                     │     Which approach: a channel column …
                      │  3 flows are not finished:                                     │                     │
                      │    ● shop-221    migration needs a default value for orders.…  │                     │ RUNNING 1
                      │    ● shop-230    Which approach: a channel column or a join …  │                     │ 3 ◓ export-csv               claude 1h
-                     │    ◓ export-csv  agent: review changes                         │                     │     ●───●───●───○ review           6/6
+                     │    ◓ export-csv  agent: review changes                         │                     │     ●───●───●───○ review 1h
                      │                                                                │                     │     agent: review changes
                      │  Kept, they resume the next time saaio starts.                 │                     │
                      │  Ended, branches and worktrees stay until saaio clear.         │                     │ DONE 1

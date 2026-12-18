@@ -310,8 +310,8 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 ### UI
 
-- [ ] Add `Glyphs::meter`, `Glyphs::tile`, `Theme::level_style` with tests
-- [ ] Add `sidebar/meter.rs` (`meter`, `tile`) with unit tests
+- [x] Add `Glyphs::meter`, `Glyphs::tile`, `Theme::level_style` with tests
+- [x] Add `sidebar/meter.rs` (`meter`, `tile`) with unit tests
 - [ ] Rework `flow_rows` (meter row, phase time in place of the task count) and `note` (the call), update tests and golden files
 - [ ] Draw the tile on the rail, update its tests and golden files
 

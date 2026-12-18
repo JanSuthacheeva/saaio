@@ -81,6 +81,17 @@ fn every_view_looks_as_it_did() {
     rail.on_input(Routed::Command(Command::Rail));
     golden("rail", &render_at(&rail, FLEET));
 
+    let mut detailed = board_app();
+    let mut board = super::fleet();
+    let uses = [(93, 186_000), (41, 82_000), (84, 168_000)];
+    for (flow, (percent, tokens)) in board.flows.iter_mut().zip(uses) {
+        flow.context = Some(crate::view::ContextUse { percent, tokens });
+    }
+    detailed.on_server(ServerMsg::Board(board));
+    golden("context", &render_at(&detailed, FLEET));
+    detailed.on_input(Routed::Command(Command::Rail));
+    golden("rail-context", &render_at(&detailed, FLEET));
+
     let update = Some("0.1.1 is out: saaio update".to_string());
     let mut release = board_app();
     release.set_update(update.clone());

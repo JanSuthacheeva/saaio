@@ -6,16 +6,16 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                                                                                                             │     migration needs a default value f…
                                                                                                             │
                                                                                                             │▌2 ● shop-230            fix claude 31m
-               ╭─ new flow ────────────────────────────────────────────────────── in /shop ─╮               │▌    ●───○───○───○ plan
+               ╭─ new flow ────────────────────────────────────────────────────── in /shop ─╮               │▌    ●───○───○───○ plan 31m
                │                                                                            │               │▌    Which approach: a channel column …
                │  request                                                                   │               │
                │  ╭──────────────────────────────────────────────────────────────────────╮  │               │ RUNNING 1
                │  │ SHOP-240 export button                                               │  │               │ 3 ◓ export-csv               claude 1h
-               │  ╰──────────────────────────────────────────────────────────────────────╯  │               │     ●───●───●───○ review           6/6
+               │  ╰──────────────────────────────────────────────────────────────────────╯  │               │     ●───●───●───○ review 1h
                │                                                                            │               │     agent: review changes
                │▌ base    flow/shop-230                                 ↑↓ a flow's branch  │               │
                │  mode    ( ) auto   (•) guided   ( ) plain    guided stops at every phase  │               │ DONE 1

@@ -417,20 +417,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn shows_no_task_count_before_there_are_tasks() {
-        let mut flow = working("a");
-        flow.tasks = Some(crate::view::Tasks { done: 0, total: 0 });
-        let board = Board {
-            version: VIEW_VERSION,
-            now: 0,
-            count: 1,
-            needs_you: 0,
-            flows: vec![flow],
-        };
-        let theme = Theme::default();
-        let sidebar = Sidebar {
-            board: &board,
+    fn alone<'a>(
+        board: &'a Board,
+        theme: &'a Theme,
+        changed: &'a HashMap<PaneKey, u64>,
+    ) -> Sidebar<'a> {
+        Sidebar {
+            board,
             panes: &[],
             focus: &PaneKey::Master,
             cursor: None,
@@ -439,18 +432,115 @@ mod tests {
             master_state: None,
             now: 0,
             spin: 0,
-            changed: &HashMap::new(),
-            home: None,
+            changed,
+            home: Some("/home/jan"),
             prefix: Prefix::default(),
-            theme: &theme,
+            theme,
+        }
+    }
+
+    /// The rows of a flow alone on the board, as text.
+    fn rows_of(flow: FlowView) -> Vec<String> {
+        let board = Board {
+            version: VIEW_VERSION,
+            now: 0,
+            count: 1,
+            needs_you: 0,
+            flows: vec![flow],
         };
+        let theme = Theme::default();
+        let changed = HashMap::new();
+        alone(&board, &theme, &changed)
+            .flow_rows(&board.flows[0], 0)
+            .iter()
+            .map(|row| row.line.to_string())
+            .collect()
+    }
 
-        let rows = sidebar.flow_rows(&board.flows[0], 0);
+    /// A flow in its implement phase, the one step it has, for `worked_ms`.
+    fn implementing(id: &str, worked_ms: u64) -> FlowView {
+        use crate::workflow::Phase;
+        let mut flow = working(id);
+        flow.phase = Some(Phase::of("implement"));
+        flow.steps = vec![crate::view::Step {
+            phase: Phase::of("implement"),
+            status: crate::view::StepStatus::Current,
+            duration_ms: Some(worked_ms),
+        }];
+        flow
+    }
 
+    #[test]
+    fn shows_no_task_count_and_the_time_worked_in_the_phase() {
+        let mut flow = implementing("a", 12 * 60_000);
+        flow.tasks = Some(crate::view::Tasks { done: 4, total: 10 });
+
+        let rows = rows_of(flow);
+
+        assert_eq!(rows.len(), 2, "{rows:#?}");
+        assert!(!rows[1].contains("4/10"), "{}", rows[1]);
+        assert!(rows[1].contains(" implement 12m"), "{}", rows[1]);
+    }
+
+    #[test]
+    fn a_row_that_says_something_else_than_its_phase_shows_no_phase_time() {
+        let mut waits = implementing("a", 60_000);
+        waits.turn = Some(crate::view::TurnWait {
+            command: "cargo test".into(),
+            holder: "csv".into(),
+            since: 0,
+        });
+        let mut silent = implementing("a", 60_000);
+        silent.state = State::NotResponding;
+        let mut starting = working("a");
+        starting.steps = implementing("a", 60_000).steps;
+
+        for flow in [waits, silent, starting] {
+            let rows = rows_of(flow);
+            assert!(!rows[1].contains("1m"), "{}", rows[1]);
+        }
+    }
+
+    #[test]
+    fn a_context_use_is_a_line_of_its_own_under_the_name() {
+        let mut flow = implementing("a", 60_000);
+        flow.context = Some(crate::view::ContextUse {
+            percent: 84,
+            tokens: 0,
+        });
+
+        let rows = rows_of(flow);
+
+        assert_eq!(rows.len(), 3, "{rows:#?}");
+        assert!(rows[0].contains(" a "), "{}", rows[0]);
+        assert!(rows[1].ends_with("  84% "), "{}", rows[1]);
+        assert!(rows[2].contains("implement 1m"), "{}", rows[2]);
+    }
+
+    #[test]
+    fn the_running_call_shows_under_the_steps_cut_to_the_row() {
+        let mut flow = implementing("a", 60_000);
+        flow.call = Some("editing /home/jan/notes/a-file-with-quite-a-long-name.md".into());
+
+        let rows = rows_of(flow);
+
+        assert_eq!(rows.len(), 3, "{rows:#?}");
         assert!(
-            !rows[1].line.to_string().contains("0/0"),
+            rows[2].starts_with("     editing ~/notes/a-file-with"),
             "{}",
-            rows[1].line
+            rows[2]
         );
+        assert!(crate::ui::fit::columns(&rows[2]) <= WIDTH, "{}", rows[2]);
+    }
+
+    #[test]
+    fn what_needs_the_person_comes_before_the_running_call() {
+        let mut flow = implementing("a", 60_000);
+        flow.call = Some("running cargo test".into());
+        flow.blocker = Some("which window?".into());
+
+        let rows = rows_of(flow);
+
+        assert!(rows[2].contains("which window?"), "{}", rows[2]);
     }
 }
