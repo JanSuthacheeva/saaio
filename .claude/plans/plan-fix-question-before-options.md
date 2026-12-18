@@ -122,7 +122,7 @@ outside the module changes: `pub fn turn_end(answer: &str) -> EventKind`.
   (fails today with `left: Idle { note: "Count the files in src/adapter" }`), a bulleted variant
   and one with an indented line under an item wait too, and "Changed three things:\n\n- a\n- b"
   stays `Idle { note: "b" }`; then fix `turn_end`
-- [ ] Record `transcript_question_list.jsonl` in `src/adapter/fixtures/agy/` (README entry under a
+- [x] Record `transcript_question_list.jsonl` in `src/adapter/fixtures/agy/` (README entry under a
   new "A question in plain text" heading) and add an agy test that its Stop gives the `Answer` and
   `Waiting`, not `Idle`; a Claude Code test that such a `last_assistant_message` with running
   subagents is `Waiting`, not `Delegated`
