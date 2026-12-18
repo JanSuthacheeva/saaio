@@ -294,7 +294,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 ### Adapters
 
-- [ ] Add `calls::Tool` and `calls::doing` with unit tests
+- [x] Add `calls::Tool` and `calls::doing` with unit tests
 - [ ] Add `CallEdge`, `Adapter::call` and the three `live::call` with tests on recorded payloads
 - [ ] Add `Adapter::context`, `codex::live::context` and `agy::live::context` with a recorded Codex `token_count` rollout and agy's transcript
 - [ ] Add `claude_code::status_line` (`entry`, `context`, `users`), `entry` in `settings` and `plain_settings`, with a recorded status line input
