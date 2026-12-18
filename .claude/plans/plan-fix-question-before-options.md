@@ -129,6 +129,6 @@ outside the module changes: `pub fn turn_end(answer: &str) -> EventKind`.
 - [x] docs/flows.md:423: the end of a turn waits when the last line asks, or the line before a
   closing list of options; CHANGELOG `### Fixed` line under Unreleased; this plan in CLAUDE.md's
   plan list
-- [ ] End-to-end: run the reproduction again and see `state: waiting`, the timeline's
+- [x] End-to-end: run the reproduction again and see `state: waiting`, the timeline's
   `waiting: Which of these would you like me to do?` (or the agy wording of the day, a question
   followed by its options) and a `waiting` event after the `answer` in the log
