@@ -401,3 +401,57 @@ Routine: `live.rs`, `view.rs`, the theme, the status output, the fuzz target, th
   its bar; its one candidate below it is the status line's folder above.
 - The production fixes were reviewed again by the same reviewer, not independently.
 - No end-to-end run of the UI in this review.
+
+### Second review: the tasks after the review
+
+Isolated review of `b0851de..HEAD` (the three tasks under "After the review"), 2026-12-18. The
+first review above stands as it is; its three open points that were built are closed by this.
+
+#### Fixed
+
+- A user's status line that calls `saaio statusline` in a form `status_line::users` cannot see
+  (a script, `exec`, a redirect) still ran itself again, and not "until the 5 s limit" as the
+  first review said: every run starts the next in a process group of its own, which the limit of
+  the one above never kills. Measured with a script that gave up after 14 s: the chain grew on
+  after the first run had returned, about 450 live processes throughout. The user's status line
+  now runs with `SAAIO_STATUSLINE=1`, and `saaio statusline` does nothing when it is set
+  (`a0480b3`; `process::output_with_input` takes the variable's name, the plan's signatures and
+  call chain say so).
+- `status_line::own` asked for no word boundary, so `saaiostatusline` or `~/bin/saaiostatusline`
+  was skipped as saaio's own, and a bare `statusline` when this binary's path cannot be read.
+  Shown by failing unit cases (`58be215`).
+- A doc comment line of 126 columns in `statusline.rs` and an unwrapped paragraph in HANDOVER
+  (in `a0480b3`).
+
+#### Open
+
+- A user's status line that prints nothing makes `saaio statusline` print one empty line
+  (`Document::Text("")`; shown with `true` as the command), where plain Claude Code gets no
+  output. Older than these commits, and not known to show in the pane. Recommendation: return
+  `Silent` for empty output, a two-line change, after a look at a real pane.
+- When the input names no `workspace.project_dir` that exists, the settings and the folder are
+  the process folder's again, as before the change. Claude Code always names it, so this only
+  meets input of another shape. Recommendation: accept.
+- The third task changed no code: that Codex 0.172 and agy 1.6.0 run PostToolUse for a failed
+  shell command rests on the implementer's check with real workers, which this review did not
+  repeat. Recommendation: accept; a harness release that changes it shows as a stale row only.
+
+#### Where to look
+
+1. `src/cli/commands/statusline.rs` `run`: the guard first, then which folder (`project_dir`,
+   else the process folder) decides both the settings read and where the command runs.
+2. `src/adapter/claude_code/status_line.rs` `users` and `own`: which commands count as saaio's
+   own. A miss is harmless now (the guard), a false hit skips a user's line for the next file's.
+
+Routine: `project_dir`, the fuzz oracle, the tests, the docs.
+
+#### Checks
+
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
+  `cargo test --all-features` and clippy in `.fuzz/` pass at `a0480b3`.
+- Claude Code's `/security-review` ran on `b0851de..HEAD` in its own agent: no finding. It took
+  the chain to be bounded by the 5 s limit, which the measurement above corrects.
+- The two production fixes were reviewed again by a fresh agent given only the commits and their
+  findings: no problem found.
+- No end-to-end run of the UI in this review; `saaio statusline` was run by hand on a scratch
+  store.
