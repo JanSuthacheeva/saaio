@@ -156,6 +156,8 @@ Reviewed 2026-12-18 in an isolated context against main (5 commits, d834f89..594
   tables are not lists ("Which one?\n\n| a | b |..." stays idle). A question, its options and
   then a closing remark ("...\n2. B\n\nI lean A.") stays idle, as the plan's rule says.
 
+Decided 2026-12-18: all three kept as they are; no further tasks.
+
 **Where to look**
 
 1. `src/adapter/answer.rs` `turn_end` -> `lead_in`: the walk back over the closing list, where
