@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use super::cut;
+
 /// The merge request a shell command created: when one of its simple commands runs `gh pr create`
 /// or `glab mr create` (`mr new`), the last merge request URL in its output, in its canonical
 /// form. Words that only appear inside a quoted string or as another program's arguments create
@@ -260,9 +262,10 @@ pub enum Tool<'a> {
 
 /// How a running call reads in a row: "running cargo test", "editing src/a.rs", "reading ..",
 /// "searching ..", "fetching ..", "agent: ..", else Name(target) as tool_call writes it; the first
-/// line of `target`, a path inside `cwd` relative to it. Without a target the verb alone.
+/// line of `target`, a path inside `cwd` relative to it, cut to REPORT_TEXT_LIMIT. Without a
+/// target the verb alone.
 pub fn doing(tool: Tool, target: &str, cwd: &str) -> String {
-    let target = inside(target.lines().next().unwrap_or("").trim(), cwd);
+    let target = cut(inside(target.lines().next().unwrap_or("").trim(), cwd));
     let verb = match tool {
         Tool::Shell => "running",
         Tool::Edit => "editing",
@@ -293,6 +296,7 @@ fn inside<'a>(target: &'a str, cwd: &str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::REPORT_TEXT_LIMIT;
 
     #[test]
     fn words_a_running_call_by_its_kind_of_tool() {
@@ -317,6 +321,16 @@ mod tests {
             "agent: review the diff"
         );
         assert_eq!(doing(Tool::Other("Skill"), "commit", cwd), "Skill(commit)");
+    }
+
+    #[test]
+    fn cuts_a_long_target_so_a_row_stays_small_in_the_store_and_on_the_wire() {
+        let long = "x".repeat(1 << 20);
+
+        for tool in [Tool::Shell, Tool::Agent, Tool::Other("Skill")] {
+            let text = doing(tool, &long, "/w");
+            assert!(text.chars().count() <= REPORT_TEXT_LIMIT + 16, "{tool:?}");
+        }
     }
 
     #[test]
