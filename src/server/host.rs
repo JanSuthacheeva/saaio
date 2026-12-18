@@ -567,6 +567,7 @@ mod tests {
             adapter: None,
             resumes: false,
             unresumed: false,
+            prompted: false,
         }
     }
 
@@ -746,6 +747,7 @@ mod tests {
                     adapter: None,
                     resumes: false,
                     unresumed: false,
+                    prompted: false,
                 })
                 .unwrap_err();
 

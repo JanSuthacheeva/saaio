@@ -1,13 +1,15 @@
 //! A program's status reports (OSC 7501): the last one kept, and the changes the hooks miss
-//! recorded: a turn that failed in a harness that runs no hook on it, a dialog before a worker's
+//! recorded: a turn that ended in a way its harness runs no hook on, a dialog before a worker's
 //! first turn, reported in the main record or in its own
 
 use std::path::Path;
 
+use anyhow::Result;
+
 use super::Server;
 use super::panes::waiter_of;
 use super::startup::dialog_question;
-use crate::adapter::{Adapter, cut};
+use crate::adapter::{Adapter, INTERRUPTED, cut, turn_end};
 use crate::event::{Event, EventKind};
 use crate::fold;
 use crate::id::FlowId;
@@ -22,8 +24,8 @@ use crate::view::{FlowView, MasterTurn, State};
 const FAILED: &str = "turn failed: see its pane";
 
 impl Server {
-    /// Keeps the pane's last report and acts on the change from the one before: a failed turn in
-    /// a harness that does not hook it, a dialog before a worker's first turn.
+    /// Keeps the pane's last report and acts on the change from the one before: a turn that ended
+    /// without a hook, a dialog before a worker's first turn or, in `dialogs.rs`, inside one.
     pub(super) fn program_status(&mut self, key: &PaneKey, status: Option<Report>) {
         let pane = self.pane_mut(key);
         pane.rested |= status.as_ref().is_some_and(Report::at_rest);
@@ -31,9 +33,11 @@ impl Server {
         let after = self.pane(key).status.clone();
         let (before, after) = (before.as_ref(), after.as_ref());
         let adapter = self.pane(key).adapter;
-        let error = after.is_some_and(|report| report.status == Status::Error);
-        if error && failed_turn(before, after, adapter, self.store.busy(&waiter_of(key))) {
-            self.fail_turn(key);
+        if let Some(report) = after
+            && report.at_rest()
+            && ended_unhooked(before, report, adapter, self.store.busy(&waiter_of(key)))
+        {
+            self.end_turn(key, report);
         }
         if let (PaneKey::Flow(id), Some(report)) = (key, after)
             && report.status == Status::Blocked
@@ -47,6 +51,7 @@ impl Server {
         {
             self.wait_on_dialog(*id, None, report.need, report.message.as_deref());
         }
+        self.dialog_changed(key);
     }
 
     /// A startup dialog's record: a blocked one before a worker's first turn waits on it, by name;
@@ -81,80 +86,116 @@ impl Server {
         need: Option<Need>,
         message: Option<&str>,
     ) {
-        let now = (self.clock)();
         let question = dialog_question(dialog, need, message);
-        let kind = EventKind::waiting(question.clone());
-        let recorded = self.store.events(id).and_then(|events| {
-            if fold::changes(id, &events, &kind, now) {
-                self.store.append(id, &Event::new(now, kind))
-            } else {
-                Ok(())
-            }
-        });
-        match recorded {
-            Ok(()) => {
-                self.pane_mut(&PaneKey::Flow(id)).waits_at_start = true;
-                server_log::write(now, &format!("flow {id} waits: {question}"));
-            }
-            Err(error) => server_log::write(
-                now,
-                &format!("could not record flow {id} as waiting: {error:#}"),
-            ),
+        let key = PaneKey::Flow(id);
+        if self.record(&key, EventKind::waiting(question.clone())) {
+            self.pane_mut(&key).waits_at_start = true;
+            server_log::write((self.clock)(), &format!("flow {id} waits: {question}"));
         }
     }
 
-    /// Records the turn that failed: Blocked { "turn failed: …" } in a flow's log (when
-    /// fold::changes says it shows), master.turn idle for the master; the session idle.
-    fn fail_turn(&mut self, key: &PaneKey) {
-        let now = (self.clock)();
-        let transcript = self
-            .flow_now(key)
-            .and_then(|flow| flow.session)
-            .and_then(|session| session.transcript);
-        let message = match (self.pane(key).adapter, transcript) {
-            (Some(adapter), Some(transcript)) => {
-                adapter.turn_error(Path::new(&transcript), |file, matches| {
-                    tail::last_line(file, matches, tail::CHUNK).unwrap_or_else(|error| {
-                        let file = file.display();
-                        server_log::write(now, &format!("could not read {file}: {error}"));
-                        None
-                    })
-                })
-            }
-            _ => None,
+    /// Records how the turn that `report` says is over ended: in a flow's log what `ending` says,
+    /// for the master its turn idle; the session idle. A dialog it ended in goes back to nothing.
+    fn end_turn(&mut self, key: &PaneKey, report: &Report) {
+        self.pane_mut(key).dialog = None;
+        let ending = self.ending(key, report);
+        let what = match &ending {
+            EventKind::Blocked { reason } => reason.clone(),
+            EventKind::Idle { note } => note.clone(),
+            EventKind::Waiting { question, .. } => question.clone(),
+            _ => String::new(),
         };
-        let reason = message.map_or_else(
-            || FAILED.to_string(),
-            |message| cut(&format!("turn failed: {message}")),
+        self.record(
+            key,
+            match key {
+                PaneKey::Flow(_) => ending,
+                PaneKey::Master => EventKind::Idle { note: what.clone() },
+            },
         );
-        let recorded = match key {
-            PaneKey::Flow(id) => {
-                let kind = EventKind::Blocked {
-                    reason: reason.clone(),
-                };
-                self.store.events(*id).and_then(|events| {
-                    if fold::changes(*id, &events, &kind, now) {
-                        self.store.append(*id, &Event::new(now, kind))
-                    } else {
-                        Ok(())
-                    }
-                })
-            }
-            PaneKey::Master => self.store.set_master_turn(&MasterTurn {
-                state: State::Idle,
-                at: now,
-            }),
-        };
-        if let Err(error) = recorded {
-            server_log::write(now, &format!("could not record {key} as failed: {error:#}"));
-        }
+        let now = (self.clock)();
         if let Err(error) = self.store.set_busy(&waiter_of(key), Busy::Idle) {
             server_log::write(now, &format!("{error:#}"));
         }
-        server_log::write(now, &format!("{key}'s turn failed: {reason}"));
-        if *key == PaneKey::Master {
-            self.send_master();
+        server_log::write(now, &format!("{key}'s turn ended without a hook: {what}"));
+    }
+
+    /// What a turn over without a hook ended on: an error, as the transcript or else the report
+    /// names it; its closing message; or the person's Esc.
+    fn ending(&self, key: &PaneKey, report: &Report) -> EventKind {
+        let message = report
+            .message
+            .as_deref()
+            .filter(|message| !message.is_empty());
+        match report.status {
+            Status::Error => EventKind::Blocked {
+                reason: self
+                    .transcript_error(key)
+                    .as_deref()
+                    .or(message)
+                    .map_or_else(
+                        || FAILED.to_string(),
+                        |error| cut(&format!("turn failed: {error}")),
+                    ),
+            },
+            Status::Done => turn_end(message.unwrap_or_default()),
+            Status::Idle | Status::Working | Status::Blocked => EventKind::Idle {
+                note: INTERRUPTED.to_string(),
+            },
         }
+    }
+
+    /// The error the pane's transcript says its last turn failed on, for a harness that writes it.
+    fn transcript_error(&self, key: &PaneKey) -> Option<String> {
+        let adapter = self.pane(key).adapter?;
+        let transcript = self.flow_now(key)?.session?.transcript?;
+        adapter.turn_error(Path::new(&transcript), |file, matches| {
+            tail::last_line(file, matches, tail::CHUNK).unwrap_or_else(|error| {
+                let file = file.display();
+                server_log::write((self.clock)(), &format!("could not read {file}: {error}"));
+                None
+            })
+        })
+    }
+
+    /// Records what a report says of a session, when it changes what shows: in a flow's log, or as
+    /// where the master's turn stands. True when it did; a failure is logged.
+    pub(super) fn record(&mut self, key: &PaneKey, kind: EventKind) -> bool {
+        let now = (self.clock)();
+        let recorded = match key {
+            PaneKey::Flow(id) => self.record_event(*id, kind, now),
+            PaneKey::Master => self.record_master(&kind, now),
+        };
+        match recorded {
+            Ok(changed) => {
+                if changed && *key == PaneKey::Master {
+                    self.send_master();
+                }
+                changed
+            }
+            Err(error) => {
+                server_log::write(now, &format!("could not record {key}'s status: {error:#}"));
+                false
+            }
+        }
+    }
+
+    fn record_event(&self, id: FlowId, kind: EventKind, now: u64) -> Result<bool> {
+        let changes = fold::changes(id, &self.store.events(id)?, &kind, now);
+        if changes {
+            self.store.append(id, &Event::new(now, kind))?;
+        }
+        Ok(changes)
+    }
+
+    fn record_master(&self, kind: &EventKind, now: u64) -> Result<bool> {
+        let Some(state) = fold::master_state(std::slice::from_ref(kind)) else {
+            return Ok(false);
+        };
+        let changes = self.store.master_turn().map(|turn| turn.state) != Some(state);
+        if changes {
+            self.store.set_master_turn(&MasterTurn { state, at: now })?;
+        }
+        Ok(changes)
     }
 
     /// The flow behind a pane, folded from its log now (the board may be a tick behind the
@@ -168,18 +209,22 @@ impl Server {
     }
 }
 
-/// True when `after` ends a turn the hooks say still runs on an error: error right after working
-/// or blocked, in a harness that runs no hook on a failed turn (a plain session never).
-fn failed_turn(
+/// True when `after` ends a turn the hooks say still runs, in a way its harness runs no hook on: at
+/// rest right after working or blocked. An error also ends one the server typed or launched that no
+/// hook began yet.
+fn ended_unhooked(
     before: Option<&Report>,
-    after: Option<&Report>,
+    after: &Report,
     adapter: Option<Adapter>,
     busy: Busy,
 ) -> bool {
-    adapter.is_some_and(|adapter| !adapter.hooks_failed_turn())
-        && busy == Busy::Turn
+    let runs = match busy {
+        Busy::Turn => true,
+        Busy::Typed => after.status == Status::Error,
+        Busy::Idle => false,
+    };
+    runs && adapter.is_some_and(|adapter| adapter.ends_unhooked(after.status))
         && before.is_some_and(|report| !report.at_rest())
-        && after.is_some_and(|report| report.status == Status::Error)
 }
 
 /// True when `after` is a dialog a worker in a harness saaio hooks shows before its first turn
@@ -241,95 +286,61 @@ mod tests {
         }
     }
 
+    const ALL: [Status; 5] = [
+        Status::Idle,
+        Status::Working,
+        Status::Blocked,
+        Status::Done,
+        Status::Error,
+    ];
+
+    /// The reports that end a turn marked `busy` right after `before`.
+    fn endings(before: Option<Status>, adapter: Option<Adapter>, busy: Busy) -> Vec<Status> {
+        let before = before.map(report);
+        ALL.into_iter()
+            .filter(|after| ended_unhooked(before.as_ref(), &report(*after), adapter, busy))
+            .collect()
+    }
+
     #[test]
-    fn error_right_after_working_or_blocked_fails_a_codex_turn() {
+    fn a_rest_right_after_working_or_blocked_ends_a_turn_no_hook_ended() {
         for before in [Status::Working, Status::Blocked] {
-            assert!(
-                failed_turn(
-                    Some(&report(before)),
-                    Some(&report(Status::Error)),
-                    Some(Adapter::Codex),
-                    Busy::Turn,
-                ),
+            let ends = |adapter| endings(Some(before), Some(adapter), Busy::Turn);
+            assert_eq!(ends(Adapter::Codex), [Status::Error], "{before:?}");
+            assert_eq!(
+                ends(Adapter::Agy),
+                [Status::Idle, Status::Done, Status::Error],
                 "{before:?}"
             );
+            assert_eq!(ends(Adapter::ClaudeCode), [], "{before:?}");
         }
     }
 
     #[test]
-    fn a_harness_that_hooks_its_failed_turns_is_left_to_its_hook() {
-        for before in [Status::Working, Status::Blocked] {
-            assert!(
-                !failed_turn(
-                    Some(&report(before)),
-                    Some(&report(Status::Error)),
-                    Some(Adapter::ClaudeCode),
-                    Busy::Turn,
-                ),
-                "{before:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn only_an_error_after_a_running_turn_fails_it() {
+    fn a_rest_after_a_rest_ends_nothing() {
         for before in [
             None,
-            Some(report(Status::Idle)),
-            Some(report(Status::Done)),
-            Some(report(Status::Error)),
+            Some(Status::Idle),
+            Some(Status::Done),
+            Some(Status::Error),
         ] {
-            assert!(
-                !failed_turn(
-                    before.as_ref(),
-                    Some(&report(Status::Error)),
-                    Some(Adapter::Codex),
-                    Busy::Turn,
-                ),
-                "{before:?}"
-            );
-        }
-        for after in [Status::Idle, Status::Done, Status::Working, Status::Blocked] {
-            assert!(
-                !failed_turn(
-                    Some(&report(Status::Working)),
-                    Some(&report(after)),
-                    Some(Adapter::Codex),
-                    Busy::Turn,
-                ),
-                "{after:?}"
-            );
-        }
-        assert!(!failed_turn(
-            Some(&report(Status::Working)),
-            None,
-            Some(Adapter::Codex),
-            Busy::Turn,
-        ));
-    }
-
-    #[test]
-    fn a_plain_session_never_fails_a_turn() {
-        assert!(!failed_turn(
-            Some(&report(Status::Working)),
-            Some(&report(Status::Error)),
-            None,
-            Busy::Turn,
-        ));
-    }
-
-    #[test]
-    fn the_recorded_done_and_interrupted_turns_never_fail() {
-        for ending in [Status::Done, Status::Idle] {
-            let turn = [Status::Idle, Status::Working, ending];
-            for pair in turn.windows(2) {
-                assert!(!failed_turn(
-                    Some(&report(pair[0])),
-                    Some(&report(pair[1])),
-                    Some(Adapter::Codex),
-                    Busy::Turn,
-                ));
+            for adapter in [Adapter::Codex, Adapter::Agy] {
+                assert_eq!(endings(before, Some(adapter), Busy::Turn), [], "{before:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_session_without_an_adapter_never_ends_a_turn() {
+        assert_eq!(endings(Some(Status::Working), None, Busy::Turn), []);
+    }
+
+    #[test]
+    fn only_an_error_ends_a_typed_turn_and_nothing_one_that_a_hook_ended() {
+        for adapter in [Adapter::Codex, Adapter::Agy] {
+            let ends = |busy| endings(Some(Status::Working), Some(adapter), busy);
+            assert_eq!(ends(Busy::Typed), [Status::Error], "{adapter:?}");
+            assert_eq!(ends(Busy::Idle), [], "{adapter:?}");
         }
     }
 
@@ -450,21 +461,6 @@ mod tests {
         assert!(holds(Some(&sign_in), &trust, Adapter::Agy));
         assert!(!holds(Some(&trust), &trust, Adapter::Agy), "said once");
         assert!(holds(None, &sign_in, Adapter::Codex));
-    }
-
-    #[test]
-    fn an_error_fails_only_a_turn_the_hooks_say_runs() {
-        for busy in [Busy::Idle, Busy::Typed] {
-            assert!(
-                !failed_turn(
-                    Some(&report(Status::Working)),
-                    Some(&report(Status::Error)),
-                    Some(Adapter::Codex),
-                    busy,
-                ),
-                "{busy:?}"
-            );
-        }
     }
 
     #[test]

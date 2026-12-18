@@ -39,6 +39,7 @@ use ratatui::layout::Rect;
 use signal_hook::consts::SIGWINCH;
 use signal_hook::iterator::Signals;
 
+use crate::adapter::Homes;
 use crate::binaries::{self, Binary};
 use crate::client::Client;
 use crate::config::prefix::Prefix;
@@ -88,10 +89,10 @@ const TICKS_PER_THEME: u32 = 10;
 /// Ticks between two looks at whether a day passed since the last look for a release: an hour.
 const TICKS_PER_UPDATE: u32 = 36_000;
 
-/// What saaio ui reads from where it runs: Claude's home for the peek, the user's home for ~.
+/// What saaio ui reads from where it runs: the harnesses' homes for the peek, the user's home for ~.
 #[derive(Debug)]
 pub struct UiEnv {
-    pub claude_home: PathBuf,
+    pub homes: Homes,
     pub codex_home: PathBuf,
     pub home: Option<PathBuf>,
     /// This flow binary, for the flow commands the UI runs (start, remove, status --all).
@@ -164,7 +165,7 @@ pub fn run(socket: &Path, env: UiEnv, clock: fn() -> u64) -> Result<String> {
     watch_resize(events.clone())?;
     tick(events).context("could not start the ui's tick thread")?;
 
-    let mut peek = PeekCache::new(env.claude_home, env.codex_home);
+    let mut peek = PeekCache::new(env.homes, env.codex_home);
     let mut ticks: u32 = 0;
     let mut themes = ThemeWatch::new(env.theme_dir);
     let mut theme = Theme::default();

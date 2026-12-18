@@ -232,7 +232,11 @@ impl Server {
             self.host.fail(spec.key, format!("{error:#}"));
             return Err(error);
         }
-        if let Err(error) = self.store.set_busy(&waiter, Busy::Idle) {
+        // A first prompt on the command line is as good as typed: what else there is to say waits for
+        // its turn.
+        let typed = spec.prompted && spec.adapter.is_some();
+        let busy = if typed { Busy::Typed } else { Busy::Idle };
+        if let Err(error) = self.store.set_busy(&waiter, busy) {
             server_log::write((self.clock)(), &format!("{error:#}"));
         }
         if spec.key == PaneKey::Master
@@ -250,12 +254,14 @@ impl Server {
         }
         let pane = self.pane_mut(&key);
         pane.adapter = adapter;
-        pane.opened_at = Some(Instant::now());
-        pane.line_at = None;
+        let now = Instant::now();
+        pane.opened_at = Some(now);
+        pane.line_at = typed.then_some(now);
         pane.status = None;
         pane.rested = false;
         pane.began = false;
         pane.waits_at_start = false;
+        pane.dialog = None;
         Ok(())
     }
 

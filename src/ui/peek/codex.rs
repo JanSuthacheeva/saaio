@@ -1,18 +1,15 @@
 //! Codex's rollout: where it may be, the peek lines in it
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{Lines, PeekLine};
+use super::{Lines, PeekLine, inside};
 
 /// The reported rollout's real path when it lies under the real <codex home>/sessions; None for
 /// any other file, or when either cannot be resolved.
 pub(super) fn rollout(codex_home: &Path, reported: &str) -> Option<PathBuf> {
-    let sessions = fs::canonicalize(codex_home.join("sessions")).ok()?;
-    let file = fs::canonicalize(reported).ok()?;
-    file.starts_with(&sessions).then_some(file)
+    inside(&codex_home.join("sessions"), reported)
 }
 
 /// The peek lines in a stretch of Codex rollout; `cut` when its first line is the end of a longer

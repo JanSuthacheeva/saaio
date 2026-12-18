@@ -1,7 +1,7 @@
 # agy fixtures
 
 Hook payloads and transcripts recorded with Antigravity CLI (agy) 1.5.30 on 2026-12-13 and
-2026-12-16, hooks from a workspace's `.agents/hooks.json`. The home folder is `/Users/jan`, the
+2026-12-16, and 1.5.32 on 2026-12-17, hooks from a workspace's `.agents/hooks.json`. The home folder is `/Users/jan`, the
 workspace `/work/shop`, and every conversation id a fixed UUID. A `transcript_*.jsonl` is the file
 a payload's `transcriptPath` names (`transcript_full.jsonl`) as it stood when that hook ran.
 
@@ -47,9 +47,26 @@ a payload's `transcriptPath` names (`transcript_full.jsonl`) as it stood when th
 - `pre_invocation_continued.json`, `stop_continued.json`: after a Stop hook answered
   `{"decision":"continue"}` (`invocationNum` 2, `executionNum` 1, `continuationActive` true)
 
+## A failed turn (conversation ...07)
+
+- `stop_error.json` with `transcript_error.jsonl`: the model's requests refused (a proxy answering
+  403) from the conversation's second prompt on
+
+## Subagents that bring no message of their own
+
+Transcripts only; the tests read them at `stop_subagent_back.json` with `fullyIdle` false, the Stop a
+background command started later would give.
+
+- `transcript_subagent_failed.jsonl`: its requests refused; agy tells the root
+- `transcript_subagent_silent.jsonl`: told never to send a message; agy tells the root it went idle
+- `transcript_subagent_killed.jsonl`: stopped with `manage_subagents`; nothing tells the root
+
+## Parallel, cancelled and failed calls
+
+- `transcript_tools.jsonl`: an Esc in a call, three calls in one response (the last a missing file),
+  retried requests (`ERROR_MESSAGE`)
+
 ## Edited by hand
 
-- `stop_error.json`: `stop.json` with `terminationReason` `ERROR` and an `error` text; no failed
-  turn was recorded
 - `post_run_command_merge_request.json`: `post_run_command.json` with `gh pr create --fill` as its
   `CommandLine` and a pull request's URL in its `result`

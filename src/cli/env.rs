@@ -4,6 +4,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::adapter::Homes;
 use crate::client;
 use crate::config::{self, Config};
 use crate::registry::{self, Registry};
@@ -165,6 +166,14 @@ impl Env {
         self.home
             .as_ref()
             .map_or_else(|| PathBuf::from(".gemini"), |home| home.join(".gemini"))
+    }
+
+    /// Where Claude Code and agy keep their own files.
+    pub(crate) fn homes(&self) -> Homes {
+        Homes {
+            claude: self.claude_home(),
+            gemini: self.gemini_home(),
+        }
     }
 
     /// $HOME, unless it is empty.

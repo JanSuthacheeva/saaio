@@ -16,7 +16,7 @@ A worker runs while you are somewhere else, so every permission prompt it stops 
 spends waiting for you. How much a worker may do on its own is a choice that belongs to each
 harness, not to saaio, and this page recommends settings for workers in Claude Code, Codex and
 Antigravity CLI (`agy`). It was verified with Codex CLI 0.163.0 and Claude Code 2.1.302 on
-2026-10-18, and with agy 1.5.31 on 2026-12-16.
+2026-10-18, and with agy 1.5.32 on 2026-12-17.
 
 saaio adds only what it needs to follow a worker, on each launch and resume. Everything else you
 configure in the harness itself:

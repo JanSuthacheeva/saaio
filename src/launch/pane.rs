@@ -44,6 +44,8 @@ pub struct PaneSpec {
     /// True when it would resume but starts fresh, since no conversation to resume was found, so a
     /// start that fails at once resumes after all (Claude Code keeping its transcripts elsewhere).
     pub unresumed: bool,
+    /// True when the command line carries a first prompt, so a turn begins without anyone typing.
+    pub prompted: bool,
 }
 
 /// The agent's command with {id}, {name}, {prompt}, {request} filled in ({prompt} itself filled
@@ -133,6 +135,7 @@ pub fn worker_spec(
             .unwrap_or_else(|| Kind::feature().prompt_for(agent, true));
         agent_argv(agent, &prompt, own, &flow.name, &flow.request)
     };
+    let prompted = !resumes && argv != plain_argv(agent, own, &flow.name);
     let mut vars = worker_env(flow, space, env);
     if let Some(adapter) = agent.adapter {
         vars.extend(adapter.pane_env(&env.flow_exe));
@@ -157,6 +160,7 @@ pub fn worker_spec(
         adapter: agent.adapter,
         resumes,
         unresumed,
+        prompted,
     })
 }
 
@@ -782,8 +786,10 @@ mod tests {
         let gone = spec(&ran, false);
         assert_eq!(gone.argv, with_trust(&[prompt]), "its conversation is gone");
         assert!(gone.unresumed);
+        assert!(fresh.prompted && gone.prompted && !resumed.prompted);
         let plain = spec(&plain, true);
         assert_eq!(plain.argv, with_trust(&["-i="]));
+        assert!(!plain.prompted);
         for spec in [fresh, resumed, plain] {
             assert!(
                 spec.env

@@ -1,6 +1,7 @@
 //! Tests of `server` over a real socket: panes, the master, UIs, typing, news, pauses, stop
 
 mod agy;
+mod agy_turns;
 mod program_status;
 
 use std::collections::BTreeMap;

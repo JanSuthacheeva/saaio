@@ -19,6 +19,8 @@ const SHELL: &str = "run_command";
 const ASK: &str = "ask_question";
 /// The tool that starts a subagent.
 const SUBAGENT: &str = "invoke_subagent";
+/// The tool that stops one (`Action` kill), which no message tells.
+const SUBAGENTS: &str = "manage_subagents";
 /// The tool that reads a file; agy has no Skill tool, a SKILL.md read is the phase signal.
 const READ: &str = "read_file";
 /// The tools that change a file, as hooks see them.
@@ -236,26 +238,44 @@ fn answer(payload: &Value, last_line: &LineReader) -> Option<String> {
 }
 
 /// The role of the subagent a busy Stop (`fullyIdle` false) waits for, unless its answer asks
-/// the person something: the transcript's last subagent call or message to the conversation is
-/// the call. A background command leaves a Stop busy too, with no subagent out.
+/// the person something: the transcript's last word of a subagent is its call, not that it
+/// reported, failed or was stopped. A background command leaves a Stop busy too, with no subagent out.
 fn delegated_stop(payload: &Value, answer: &str, last_line: &LineReader) -> Option<String> {
     if payload["fullyIdle"] != Value::Bool(false)
         || matches!(turn_end(answer), EventKind::Waiting { .. })
     {
         return None;
     }
-    let step = last_step(payload, last_line, &subagent_call_or_message)?;
+    let step = last_step(payload, last_line, &subagent_call_or_end)?;
     subagent_call(&step).map(subagent)
 }
 
 /// A transcript step's type for what agy tells the conversation.
 const NOTICE: &str = "SYSTEM_MESSAGE";
 
-/// True for a transcript line that calls a subagent, or brings a message that is not the
-/// system's own.
-fn subagent_call_or_message(line: &str) -> bool {
+/// True for a transcript line that calls a subagent, or says that one is no longer out.
+fn subagent_call_or_end(line: &str) -> bool {
     step_of(line, &[RESPONSE, NOTICE])
-        .is_some_and(|step| subagent_call(&step).is_some() || message_sender(&step).is_some())
+        .is_some_and(|step| subagent_call(&step).is_some() || subagent_ended(&step))
+}
+
+/// True for a step that says a subagent is no longer out: its message to the conversation, agy's own
+/// about one that failed or went idle without a message, the call that stopped it. A background
+/// command's end comes as a message too, its sender `<conversation>/task-<n>`.
+fn subagent_ended(step: &Value) -> bool {
+    let killed = step["tool_calls"].as_array().is_some_and(|calls| {
+        calls
+            .iter()
+            .any(|call| call["name"] == SUBAGENTS && call["args"]["Action"] == "kill")
+    });
+    let told = message(step).is_some_and(|(sender, content)| {
+        let of_subagent = ["Subagent ", "The subagent "]
+            .iter()
+            .any(|start| content.starts_with(start));
+        let of_command = sender.contains("/task-");
+        of_subagent || (sender != "system" && !of_command)
+    });
+    killed || told
 }
 
 /// The arguments of a response's invoke_subagent call.
@@ -265,16 +285,19 @@ fn subagent_call(step: &Value) -> Option<&Value> {
     (step["type"] == RESPONSE).then_some(&call["args"])
 }
 
-/// Who sent the message a system step brings ("[Message] timestamp=.. sender=<who> .."), when
-/// it is not the system itself.
-fn message_sender(step: &Value) -> Option<&str> {
+/// Who sent the message a system step brings, and what it says ("[Message] timestamp=.. sender=<who>
+/// priority=.. content=<what>").
+fn message(step: &Value) -> Option<(&str, &str)> {
     if step["type"] != NOTICE {
         return None;
     }
     let (_, message) = step["content"].as_str()?.split_once("[Message] ")?;
-    let (_, sender) = message.split_once("sender=")?;
-    let sender = sender.split_whitespace().next()?;
-    (sender != "system").then_some(sender)
+    let (_, from) = message.split_once("sender=")?;
+    let sender = from.split_whitespace().next()?;
+    let content = from
+        .split_once("content=")
+        .map_or("", |(_, content)| content);
+    Some((sender, content))
 }
 
 /// What a Stop failed on, when its turn ended on an error: "turn failed: <error>", "unknown"

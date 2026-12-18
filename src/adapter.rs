@@ -13,10 +13,12 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::Value;
 
+pub use answer::turn_end;
+
 use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
-use crate::program_status::Need;
+use crate::program_status::{Need, Status};
 use crate::workflow::Workflow;
 
 /// The longest text an adapter puts into an event: a question, a reason, a description.
@@ -276,12 +278,23 @@ impl Adapter {
         }
     }
 
-    /// True when the harness runs a hook on a turn that failed (Claude Code's StopFailure, agy's
-    /// Stop with terminationReason ERROR); false when only its status report says so (Codex).
-    pub fn hooks_failed_turn(self) -> bool {
+    /// True when only a status report says that the harness ended a running turn with `status`:
+    /// Codex's turn that failed; agy's that was interrupted, that failed before its first step or
+    /// whose last subagent was denied its call. Claude Code runs a hook on each.
+    pub fn ends_unhooked(self, status: Status) -> bool {
         match self {
-            Adapter::ClaudeCode | Adapter::Agy => true,
-            Adapter::Codex => false,
+            Adapter::ClaudeCode => false,
+            Adapter::Codex => status == Status::Error,
+            Adapter::Agy => matches!(status, Status::Idle | Status::Done | Status::Error),
+        }
+    }
+
+    /// True when only a status report says that a dialog holds a running turn: agy, which runs no
+    /// hook when it asks permission.
+    pub fn reports_dialogs(self) -> bool {
+        match self {
+            Adapter::ClaudeCode | Adapter::Codex => false,
+            Adapter::Agy => true,
         }
     }
 
@@ -888,10 +901,27 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     }
 
     #[test]
-    fn codex_alone_runs_no_hook_on_a_failed_turn() {
-        assert!(Adapter::ClaudeCode.hooks_failed_turn());
-        assert!(Adapter::Agy.hooks_failed_turn());
-        assert!(!Adapter::Codex.hooks_failed_turn());
+    fn only_codex_and_agy_end_turns_without_a_hook() {
+        let ends = |adapter: Adapter| {
+            [
+                Status::Idle,
+                Status::Working,
+                Status::Blocked,
+                Status::Done,
+                Status::Error,
+            ]
+            .map(|status| adapter.ends_unhooked(status))
+        };
+        assert_eq!(ends(Adapter::ClaudeCode), [false; 5]);
+        assert_eq!(ends(Adapter::Codex), [false, false, false, false, true]);
+        assert_eq!(ends(Adapter::Agy), [true, false, false, true, true]);
+    }
+
+    #[test]
+    fn only_agys_dialogs_show_in_its_reports_alone() {
+        assert!(Adapter::Agy.reports_dialogs());
+        assert!(!Adapter::ClaudeCode.reports_dialogs());
+        assert!(!Adapter::Codex.reports_dialogs());
     }
 
     #[test]

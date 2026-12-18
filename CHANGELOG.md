@@ -10,7 +10,8 @@ All notable changes to saaio are listed here. The format follows
 
 - Antigravity CLI (`agy`) as a third harness, experimental: `saaio start --agent agy`, the new-flow
   dialog, plain sessions, and the master with `[master] agent = "agy"`. Its state comes from its
-  hooks, it resumes after a restart, and the master's messages reach it. agy takes hooks only from
+  hooks and status reports, permission dialogs and an Esc included, the peek reads its transcript,
+  it resumes after a restart, and the master's messages reach it. agy takes hooks only from
   files, so saaio writes a plugin to `~/.gemini/config/plugins/saaio` when it opens an agy session;
   the plugin does nothing in any other session, and saaio never overwrites it once you edited it
   ([agents.md](docs/agents.md#antigravity-cli), [flows.md](docs/flows.md#antigravity-cli)).
