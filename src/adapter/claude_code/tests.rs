@@ -650,3 +650,14 @@ fn turns_the_system_prompt_record_off_on_resume_where_it_can() {
         "a version saaio could not read"
     );
 }
+
+#[test]
+fn a_worker_and_a_plain_session_get_saaios_status_line_and_the_master_keeps_its_own() {
+    let exe = Path::new("/bin/saaio");
+    let parsed = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let line = json!({ "type": "command", "command": "'/bin/saaio' statusline" });
+
+    assert_eq!(parsed(settings(exe))["statusLine"], line);
+    assert_eq!(parsed(plain_settings(exe))["statusLine"], line);
+    assert_eq!(parsed(master_settings(exe)).get("statusLine"), None);
+}

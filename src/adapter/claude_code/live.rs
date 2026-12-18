@@ -63,21 +63,21 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
-    fn began(id: &str, text: &str) -> Option<CallEdge> {
-        Some(CallEdge::Began {
+    fn began(id: &str, text: &str) -> CallEdge {
+        CallEdge::Began {
             id: id.into(),
             text: text.into(),
-        })
+        }
     }
 
     #[test]
     fn a_tool_call_begins_before_it_runs_and_ends_after() {
         assert_eq!(
             call(&fixture("pre_write")),
-            began(
+            Some(began(
                 "toolu_01QcJGBeKRLcoisf4eQ4hAqn",
                 "editing /private/tmp/fe2e/probe/repo/x.txt"
-            )
+            ))
         );
         assert_eq!(
             call(&fixture("post_write")),
@@ -122,7 +122,10 @@ mod tests {
         assert_eq!(pre("TodoWrite", json("{}")), "TodoWrite");
         assert_eq!(
             call(&fixture("pre_agent")),
-            began("toolu_01ArstpGMTj5gYEXA", "agent: Review the changes")
+            Some(began(
+                "toolu_01ArstpGMTj5gYEXA",
+                "agent: Review the changes"
+            ))
         );
     }
 

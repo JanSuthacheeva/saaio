@@ -1,6 +1,7 @@
 //! Claude Code's `--settings` hooks and its hook events -> flow events and turns (pure)
 
 pub mod live;
+pub mod status_line;
 
 use std::path::Path;
 
@@ -63,16 +64,19 @@ pub fn resume_args(version: Option<&Version>) -> Vec<String> {
     }
 }
 
-/// The --settings JSON: report_hooks, and each event in WAIT_EVENTS also arms `<flow_exe> wait`.
+/// The --settings JSON: report_hooks, each event in WAIT_EVENTS also arming `<flow_exe> wait`, and
+/// saaio's status line.
 pub fn settings(flow_exe: &Path) -> String {
     let mut hooks = report_hooks(flow_exe);
     arm(&mut hooks, &waiter(flow_exe, &["wait"]));
-    json!({ "hooks": hooks }).to_string()
+    json!({ "hooks": hooks, "statusLine": status_line::entry(flow_exe) }).to_string()
 }
 
-/// A plain session's --settings JSON: report_hooks alone; it waits for no master.
+/// A plain session's --settings JSON: report_hooks and saaio's status line; it waits for no
+/// master.
 pub fn plain_settings(flow_exe: &Path) -> String {
-    json!({ "hooks": report_hooks(flow_exe) }).to_string()
+    json!({ "hooks": report_hooks(flow_exe), "statusLine": status_line::entry(flow_exe) })
+        .to_string()
 }
 
 /// Each event in EVENTS runs `<flow_exe> hook claude-code`, synchronously so the events reach the

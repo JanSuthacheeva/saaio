@@ -1,0 +1,48 @@
+{
+ "session_id": "c1a0de00-0000-4000-8000-000000000001",
+ "transcript_path": "/Users/jan/.claude/projects/-repo/c1a0de00-0000-4000-8000-000000000001.jsonl",
+ "cwd": "/repo",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "effort": {
+  "level": "medium"
+ },
+ "model": {
+  "id": "claude-haiku-5-5",
+  "display_name": "Haiku 5.5"
+ },
+ "workspace": {
+  "current_dir": "/repo",
+  "project_dir": "/repo",
+  "added_dirs": [],
+  "git_worktree": "repo",
+  "repo": {
+   "host": "github.com",
+   "owner": "jan",
+   "name": "shop"
+  }
+ },
+ "version": "2.1.348",
+ "output_style": {
+  "name": "default"
+ },
+ "cost": {
+  "total_cost_usd": 0,
+  "total_duration_ms": 239,
+  "total_api_duration_ms": 0,
+  "total_lines_added": 0,
+  "total_lines_removed": 0
+ },
+ "context_window": {
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "context_window_size": 1000000,
+  "current_usage": null,
+  "used_percentage": null,
+  "remaining_percentage": null
+ },
+ "exceeds_200k_tokens": false,
+ "fast_mode": false,
+ "thinking": {
+  "enabled": true
+ }
+}
