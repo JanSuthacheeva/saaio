@@ -38,12 +38,18 @@ pub fn output(argv: &[String], limit: Duration) -> Result<String> {
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
-/// Runs a shell line in `dir` with `input` on its stdin, in a process group of its own; its
-/// stdout, or an error with the last line it printed. Past `limit` the whole group is killed and
-/// it fails. A line that reads none of its input still ends.
-pub fn output_with_input(line: &str, dir: &Path, input: &[u8], limit: Duration) -> Result<String> {
+/// Runs a shell line in `dir` with `input` on its stdin and `mark` set to 1 in its environment,
+/// in a process group of its own; its stdout, or an error with the last line it printed. Past
+/// `limit` the whole group is killed and it fails. A line that reads none of its input still ends.
+pub fn output_with_input(
+    line: &str,
+    dir: &Path,
+    mark: &str,
+    input: &[u8],
+    limit: Duration,
+) -> Result<String> {
     let mut command = Command::new("sh");
-    command.args(["-c", line]).current_dir(dir);
+    command.args(["-c", line]).current_dir(dir).env(mark, "1");
     let stdout = finish(command, line, Some(input.to_vec()), limit)?;
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
@@ -306,9 +312,15 @@ mod tests {
         fs::write(dir.path().join("here"), "").unwrap();
         let limit = Duration::from_secs(30);
 
-        let printed = output_with_input("ls; tr a-z A-Z", dir.path(), b"context", limit);
+        let printed = output_with_input(
+            "ls; echo \"$MARK\"; tr a-z A-Z",
+            dir.path(),
+            "MARK",
+            b"context",
+            limit,
+        );
 
-        assert_eq!(printed.unwrap(), "here\nCONTEXT");
+        assert_eq!(printed.unwrap(), "here\n1\nCONTEXT");
     }
 
     #[test]
@@ -316,7 +328,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let input = vec![b'x'; 4 << 20];
 
-        let printed = output_with_input("echo done", dir.path(), &input, Duration::from_secs(30));
+        let printed = output_with_input(
+            "echo done",
+            dir.path(),
+            "MARK",
+            &input,
+            Duration::from_secs(30),
+        );
 
         assert_eq!(printed.unwrap(), "done\n");
     }
@@ -328,12 +346,14 @@ mod tests {
         let failed = output_with_input(
             "echo no >&2; exit 3",
             dir.path(),
+            "MARK",
             b"",
             Duration::from_secs(30),
         );
         let slow = output_with_input(
             "cat; sleep 30",
             dir.path(),
+            "MARK",
             b"x",
             Duration::from_millis(200),
         );

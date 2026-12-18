@@ -102,8 +102,10 @@ carry it too. Id: `tool_use_id` (agy `toolCall.id`); no id, no call.
 pub(super) fn entry(flow_exe: &Path) -> Value;
 /// used_percentage and total_input_tokens of a status line input; None without a percentage.
 pub fn context(input: &Value, now: u64) -> Option<Context>;
-/// The command of the first of `settings` that sets a statusLine of type command.
-pub fn users(settings: &[Value]) -> Option<&str>;
+/// The command of the first of `settings` that sets a statusLine other than `exe statusline`.
+pub fn users<'a>(settings: &'a [Value], exe: &Path) -> Option<&'a str>;
+/// workspace.project_dir of a status line input, when it is a whole path.
+pub fn project_dir(input: &Value) -> Option<&Path>;
 ```
 
 `claude_code::settings` and `plain_settings` add `entry`; `master_settings` does not.
@@ -172,9 +174,9 @@ Never opens the registry. Records only with a flow id whose `SAAIO_PROOF` proves
 ### `src/workspace/process.rs` (modified)
 
 ```rust
-/// Runs a shell line in `dir` with `input` on its stdin, in a process group of its own; its
-/// stdout, or an error. Past `limit` the group is killed.
-pub fn output_with_input(line: &str, dir: &Path, input: &[u8], limit: Duration) -> Result<String>;
+/// Runs a shell line in `dir` with `input` on its stdin and `mark` set to 1 in its environment,
+/// in a process group of its own; its stdout, or an error. Past `limit` the group is killed.
+pub fn output_with_input(line: &str, dir: &Path, mark: &str, input: &[u8], limit: Duration) -> Result<String>;
 ```
 
 ### `src/cli/output/status.rs` (modified)
@@ -246,8 +248,10 @@ is logged to server.log; the hook's reply does not change.
 1. `cli::run -> statusline::run(args, ctx): Document`; stdin read up to hook's `MAX_EVENT`.
 2. With a store, a flow id and its proof: `record -> status_line::context(&input, now)` ->
    `Store::set_context(id, &context)`.
-3. `settings(cwd, &env.claude_home())` -> `status_line::users(&settings): Option<&str>`.
-4. `process::output_with_input(command, cwd, input, LIMIT)` -> `Document::Text`.
+3. `settings(dir, &env.claude_home())` -> `status_line::users(&settings, &exe): Option<&str>`,
+   `dir` the input's `workspace.project_dir`, else the process folder.
+4. `process::output_with_input(command, dir, "SAAIO_STATUSLINE", input, LIMIT)` ->
+   `Document::Text`. With `SAAIO_STATUSLINE=1` set, `run` returns `Silent` before step 1.
 
 Errors: each step fails apart from the others. Input that is not JSON, no store, no proof:
 nothing recorded, the user's status line still runs with the bytes as they came. No user status

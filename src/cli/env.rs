@@ -30,6 +30,9 @@ pub struct Env {
     pub saaio_master: bool,
     /// $SAAIO_PROOF: the key the server handed this session's pane.
     pub saaio_proof: Option<String>,
+    /// $SAAIO_STATUSLINE is 1: `saaio statusline` runs the user's status line, which this is or
+    /// runs below.
+    pub saaio_statusline: bool,
     /// $PATH: where another saaio can come first.
     pub path: Option<OsString>,
     pub home: Option<PathBuf>,

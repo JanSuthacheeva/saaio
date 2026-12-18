@@ -78,7 +78,7 @@ it prints, so the pane looks as it does without saaio. Yours is the `statusLine`
 worktree's `.claude/settings.local.json`, else its `.claude/settings.json`, else
 `~/.claude/settings.json`. It runs in the worktree, the folder the session started in, and only
 that folder's settings count, never those of a folder the agent moved into. A `statusLine` that is
-`saaio statusline` itself is skipped.
+`saaio statusline` itself is skipped, and one that calls it in a script gets nothing from it.
 
 A status line that fails or takes more than 5 seconds shows nothing, and `server.log` says why.
 The master keeps your status line untouched.

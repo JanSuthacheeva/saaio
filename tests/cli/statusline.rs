@@ -216,3 +216,23 @@ fn a_status_line_of_the_users_that_is_saaio_statusline_is_not_run_again() {
         started.elapsed()
     );
 }
+
+#[test]
+fn a_status_line_of_the_users_that_runs_saaio_statusline_inside_runs_once() {
+    let home = TempDir::new().unwrap();
+    let (script, runs) = (home.path().join("line.sh"), home.path().join("runs"));
+    let saaio = env!("CARGO_BIN_EXE_saaio");
+    // Without a guard every run starts the next; the script gives up past 20 so a failure ends.
+    let body = format!(
+        "#!/bin/sh\necho run >> '{runs}'\n[ \"$(wc -l < '{runs}')\" -gt 20 ] && exit 0\nexec '{saaio}' statusline\n",
+        runs = runs.display()
+    );
+    executable(&script, &body);
+    users_line(home.path(), &script.display().to_string());
+
+    let output = statusline(home.path(), None, &input());
+
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
+    assert!(output.status.success());
+    assert_eq!(stdout(&output).trim(), "");
+}

@@ -22,15 +22,23 @@ use crate::workspace::process;
 /// every reply, so a slow one is let go.
 const LIMIT: Duration = Duration::from_secs(5);
 
+/// Set to 1 for the user's status line. A `saaio statusline` below it does nothing: it would run
+/// the user's again, in a process group the limit of the one above never reaches, without end.
+const INSIDE_ENV: &str = "SAAIO_STATUSLINE";
+
 #[derive(Debug, clap::Args)]
 pub struct Args {}
 
 /// `saaio statusline`: records the context use the input on stdin reports for the flow this
 /// session proves to be, then runs the user's own status line with the same input, in the folder
-/// the session started in (the input's workspace.project_dir, else this process's when it names none that exists), and prints
-/// its output. Each step fails apart from the other: nothing recorded still prints the user's line,
-/// and without one, or when it fails or passes LIMIT, it prints nothing. Errors go to server.log.
+/// the session started in (the input's workspace.project_dir, else this process's when it names
+/// none that exists), and prints its output. Each step fails apart from the other: nothing
+/// recorded still prints the user's line, and without one, or when it fails or passes LIMIT, it
+/// prints nothing. Run by the user's status line itself it does nothing. Errors go to server.log.
 pub fn run(_args: &Args, ctx: &Context) -> Document {
+    if ctx.env.saaio_statusline {
+        return Document::Silent;
+    }
     let cwd = std::env::current_dir().ok();
     let store = ctx.env.store(cwd.as_deref()).ok().flatten();
     let log = |text: &str| {
@@ -68,7 +76,7 @@ pub fn run(_args: &Args, ctx: &Context) -> Document {
     let Some(command) = status_line::users(&settings, &exe) else {
         return Document::Silent;
     };
-    match process::output_with_input(command, dir, &input, LIMIT) {
+    match process::output_with_input(command, dir, INSIDE_ENV, &input, LIMIT) {
         Ok(printed) => Document::Text(printed.trim_end_matches('\n').to_string()),
         Err(error) => {
             log(&format!("the status line `{command}`: {error:#}"));

@@ -758,6 +758,7 @@ saaio reads these variables:
 | `SAAIO_FLOW_ID` | the flow `saaio report`, `saaio hook` and `saaio wait` act for. Set in every worker. While it is set, `saaio` prints the flows instead of opening the UI. |
 | `SAAIO_MASTER` | `1` in the master's session, whose hooks report no flow |
 | `SAAIO_PROOF` | the key the server hands each session it opens. `saaio hook` and `saaio wait` act for `SAAIO_FLOW_ID` or `SAAIO_MASTER` only with that session's key, and `saaio send` only with the master's. |
+| `SAAIO_STATUSLINE` | `1` for your own status line while `saaio statusline` runs it. A `saaio statusline` started there does nothing, so a status line that calls it cannot run itself without end. |
 | `XDG_RUNTIME_DIR`, `TMPDIR` | where the socket goes when the store's path is too long for one ([files.md](files.md#the-store)) |
 | `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` | set by Claude Code, Codex or agy. `saaio` prints the flows instead of opening the UI. |
 | `SSH_CONNECTION`, `SSH_TTY`, `WAYLAND_DISPLAY`, `DISPLAY` | how the UI copies: OSC 52 only over SSH, else also `pbcopy`, `wl-copy` or `xclip` ([ui.md](ui.md#copying)) |
