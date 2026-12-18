@@ -322,6 +322,15 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 - [x] Update the docs: UI docs, `docs/cli.md`, CHANGELOG, HANDOVER, CLAUDE.md
 - [x] End-to-end check on a scratch store: a Claude Code worker shows the context line, the running call and the user's own status line in its pane; a Codex and an agy worker show line and call; the rail shows tiles; `saaio status --json` carries `call` and `context`
 
+### After the review (decided 2026-12-18)
+
+The user decided the review's open points: the first three are built, a blocked or denied call
+that stays until the next call or the turn's end and the read-then-remove race are accepted.
+
+- [ ] `saaio statusline` reads the settings and runs the user's status line in the input's `workspace.project_dir`, else the process folder, with a CLI test that a nested folder's settings are not used
+- [ ] `status_line::users` leaves out a command that runs `saaio statusline` (the next settings file's is used), with unit tests and a CLI test
+- [ ] Check with a failing command whether Codex and agy run PostToolUse for a failed call; end the call there too if they run another event or none
+
 ## Review
 
 Isolated review of `flow/sidebar-details` against `origin/main`, 2026-12-18.
