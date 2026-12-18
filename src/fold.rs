@@ -94,9 +94,10 @@ fn shown(view: &FlowView) -> impl PartialEq + '_ {
 /// Every log that names its flow, folded at `now`.
 pub fn views(logs: &[FlowLog], now: u64) -> Vec<FlowView> {
     logs.iter()
-        .filter_map(|log| fold(log.id, &log.events, log.beat, now))
-        .zip(logs)
-        .map(|(view, log)| with_live(view, &log.live))
+        .filter_map(|log| {
+            let view = fold(log.id, &log.events, log.beat, now)?;
+            Some(with_live(view, &log.live))
+        })
         .collect()
 }
 

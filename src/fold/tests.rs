@@ -2093,6 +2093,35 @@ mod live {
     }
 
     #[test]
+    fn a_log_that_folds_to_no_flow_does_not_lend_its_call_to_the_next() {
+        let live = |text: &str| Live {
+            call: Some(Call {
+                id: "toolu_1".into(),
+                text: text.into(),
+                at: 2,
+            }),
+            context: None,
+        };
+        let cut_short = FlowLog {
+            id: fixtures::flow_id("cut"),
+            events: Vec::new(),
+            beat: None,
+            live: live("running the other flow's call"),
+        };
+        let working = FlowLog {
+            id: fixtures::flow_id("shop"),
+            events: vec![started(0), at(1, EventKind::Working)],
+            beat: None,
+            live: live("running cargo test"),
+        };
+
+        let flows = views(&[cut_short, working], 10);
+
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].call.as_deref(), Some("running cargo test"));
+    }
+
+    #[test]
     fn a_context_use_is_more_pressing_the_fuller_it_is() {
         let level = |percent| ContextUse { percent, tokens: 0 }.level();
 
