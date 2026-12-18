@@ -891,3 +891,117 @@ fn a_flow_id_that_is_no_uuid_never_becomes_a_path() {
         "{log}"
     );
 }
+
+/// The flow's entry in `saaio status --json`.
+fn flow_json(home: &Path) -> serde_json::Value {
+    let board: serde_json::Value =
+        serde_json::from_str(&stdout(&saaio(home, &["status", "--json"]))).unwrap();
+    board["flows"][0].clone()
+}
+
+fn tool(event: &str, id: &str, command: &str) -> String {
+    serde_json::json!({
+        "hook_event_name": event,
+        "tool_name": "Bash",
+        "tool_use_id": id,
+        "cwd": "/repo",
+        "tool_input": { "command": command },
+    })
+    .to_string()
+}
+
+#[test]
+fn a_tool_call_shows_while_it_runs_and_is_gone_once_it_ended() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    assert_eq!(flow_json(home.path())["call"], serde_json::Value::Null);
+
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PreToolUse", "toolu_1", "cargo test"),
+    );
+    assert_eq!(flow_json(home.path())["call"], "running cargo test");
+    let detail = stdout(&saaio(home.path(), &["status", "shop-221"]));
+    assert!(detail.contains("doing: running cargo test"), "{detail}");
+
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PostToolUse", "toolu_1", "cargo test"),
+    );
+    assert_eq!(flow_json(home.path())["call"], serde_json::Value::Null);
+    let log = fs::read_to_string(home.path().join(format!("flows/{id}.jsonl"))).unwrap();
+    assert!(!log.contains("cargo test"), "no call in the log: {log}");
+}
+
+#[test]
+fn of_two_calls_at_once_the_later_one_stays_when_the_earlier_ends() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PreToolUse", "toolu_1", "cargo test"),
+    );
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PreToolUse", "toolu_2", "cargo clippy"),
+    );
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PostToolUse", "toolu_1", "cargo test"),
+    );
+
+    assert_eq!(flow_json(home.path())["call"], "running cargo clippy");
+}
+
+#[test]
+fn a_call_that_never_ended_is_gone_once_the_turn_ends() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    hook(
+        home.path(),
+        Some(&id),
+        &tool("PreToolUse", "toolu_1", "cargo test"),
+    );
+    assert!(home.path().join(format!("flows/{id}.call")).exists());
+
+    let stop = r#"{"hook_event_name":"Stop","last_assistant_message":"Stopped."}"#;
+    hook(home.path(), Some(&id), stop);
+
+    assert!(!home.path().join(format!("flows/{id}.call")).exists());
+    assert_eq!(flow_json(home.path())["call"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_codex_tool_call_shows_with_the_context_use_its_rollout_records() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapter/fixtures/codex");
+    let rollout = home.path().join("rollout.jsonl");
+    fs::copy(fixtures.join("rollout_token_count.jsonl"), &rollout).unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(fixtures.join("pre_bash_skill.json")).unwrap())
+            .unwrap();
+    payload["transcript_path"] = rollout.to_str().unwrap().into();
+
+    hook_with(home.path(), &["codex"], Some(&id), &payload.to_string());
+
+    let flow = flow_json(home.path());
+    assert_eq!(
+        flow["call"],
+        "running cat .agents/skills/demo-skill/SKILL.md"
+    );
+    assert_eq!(
+        flow["context"],
+        serde_json::json!({ "percent": 27, "tokens": 71_010 })
+    );
+    let listed = stdout(&saaio(home.path(), &["status"]));
+    assert!(listed.contains("27%"), "{listed}");
+    let detail = stdout(&saaio(home.path(), &["status", "shop-221"]));
+    assert!(detail.contains("context: 27% (71010 tokens)"), "{detail}");
+}

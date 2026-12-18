@@ -320,3 +320,26 @@ fn an_adapter_saaio_does_not_know_prints_nothing() {
     assert!(output.status.success());
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
 }
+
+#[test]
+fn a_tool_call_shows_with_the_context_use_the_transcript_records() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let flow = || -> Value {
+        let board: Value =
+            serde_json::from_str(&stdout(&saaio(home.path(), &["status", "--json"]))).unwrap();
+        board["flows"][0].clone()
+    };
+
+    let pre = recorded(home.path(), "pre_run_command", Some("transcript_tools"));
+    reply(&agy(home.path(), Some(&id), &pre));
+
+    assert_eq!(flow()["call"], "running echo exit1");
+    assert_eq!(flow()["context"], json!({ "percent": 4, "tokens": 12_339 }));
+
+    let post = recorded(home.path(), "post_run_command", Some("transcript_tools"));
+    reply(&agy(home.path(), Some(&id), &post));
+
+    assert_eq!(flow()["call"], Value::Null);
+    assert_eq!(flow()["context"]["percent"], 4);
+}

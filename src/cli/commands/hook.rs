@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 
 use super::{of_own_repo, repo_dir, views};
-use crate::adapter::{Adapter, LineMatch, Output, Reply, Turn};
+use crate::adapter::{Adapter, CallEdge, LineMatch, LineReader, Output, Reply, Turn};
 use crate::cli::Env;
 use crate::cli::context::Context;
 use crate::cli::output::Document;
@@ -23,6 +23,7 @@ use crate::event::{Event, EventKind, ServiceStatus};
 use crate::fold;
 use crate::id::FlowId;
 use crate::identity;
+use crate::live::Call;
 use crate::pause;
 use crate::processes;
 use crate::repo_config::RepoConfig;
@@ -462,6 +463,7 @@ fn hook(
             if !report(store, *id, kinds, log, now) {
                 return Reply::Nothing;
             }
+            record_live(store, adapter, *id, payload, &last_line, log, now);
             Waiter::Flow(*id)
         }
     };
@@ -469,7 +471,14 @@ fn hook(
         return instructions(store, adapter, hooked, env, now)
             .map_or(Reply::Nothing, Reply::Instructions);
     }
-    match adapter.turn(payload, &last_line) {
+    let turn = adapter.turn(payload, &last_line);
+    // A call an Esc cut short has no end of its own.
+    if let (Waiter::Flow(id), Some(Turn::Ended | Turn::Idle)) = (&waiter, turn)
+        && let Err(error) = store.forget_call(*id)
+    {
+        log.error(&format!("{error:#}"));
+    }
+    match turn {
         None => {}
         Some(Turn::Began) => mark_busy(store, &waiter, log, Busy::Turn),
         Some(Turn::Idle) => mark_busy(store, &waiter, log, Busy::Idle),
@@ -490,6 +499,42 @@ fn hook(
         }
     }
     Reply::Nothing
+}
+
+/// Keeps a flow's running call and context use as this payload tells them: a call that begins,
+/// and forgets it when the call that ends is the one kept (of two at once the later one stays);
+/// the context use its harness's transcript records. A write that fails goes to server.log.
+fn record_live(
+    store: &Store,
+    adapter: Adapter,
+    id: FlowId,
+    payload: &Value,
+    last_line: &LineReader,
+    log: &Log,
+    now: u64,
+) {
+    let kept = match adapter.call(payload) {
+        Some(CallEdge::Began { id: call, text }) => {
+            let call = Call {
+                id: call,
+                text,
+                at: now,
+            };
+            store.set_call(id, &call)
+        }
+        Some(CallEdge::Ended { id: ended }) => match store.call(id) {
+            Some(running) if running.id == ended => store.forget_call(id),
+            _ => Ok(()),
+        },
+        None => Ok(()),
+    };
+    let measured = match adapter.context(payload, last_line, now) {
+        Some(context) => store.set_context(id, &context),
+        None => Ok(()),
+    };
+    for error in [kept, measured].into_iter().filter_map(Result::err) {
+        log.error(&format!("{error:#}"));
+    }
 }
 
 /// What a session is told at its start, for a harness that takes it from a hook: a worker's
