@@ -126,7 +126,7 @@ outside the module changes: `pub fn turn_end(answer: &str) -> EventKind`.
   new "A question in plain text" heading) and add an agy test that its Stop gives the `Answer` and
   `Waiting`, not `Idle`; a Claude Code test that such a `last_assistant_message` with running
   subagents is `Waiting`, not `Delegated`
-- [ ] docs/flows.md:423: the end of a turn waits when the last line asks, or the line before a
+- [x] docs/flows.md:423: the end of a turn waits when the last line asks, or the line before a
   closing list of options; CHANGELOG `### Fixed` line under Unreleased; this plan in CLAUDE.md's
   plan list
 - [ ] End-to-end: run the reproduction again and see `state: waiting`, the timeline's
