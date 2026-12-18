@@ -321,3 +321,67 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 - [x] Update the docs: UI docs, `docs/cli.md`, CHANGELOG, HANDOVER, CLAUDE.md
 - [x] End-to-end check on a scratch store: a Claude Code worker shows the context line, the running call and the user's own status line in its pane; a Codex and an agy worker show line and call; the rail shows tiles; `saaio status --json` carries `call` and `context`
+
+## Review
+
+Isolated review of `flow/sidebar-details` against `origin/main`, 2026-12-18.
+
+### Fixed
+
+- `fold::views` paired the folded views with the logs by position, so after a log that folds to
+  no flow (no `started` line, as a crash can leave) every later flow showed the call and context
+  use of the log before it. Shown by a failing test; each view now takes its own log's
+  (`4c085c0`).
+- A running call's text had no limit: a one-line command of megabytes went whole into
+  `flows/<id>.call`, every fold and every board sent to the UI (a message is refused past
+  8 MiB). `calls::doing` cuts the target to `REPORT_TEXT_LIMIT` (`df4cb67`).
+- Claude Code runs PostToolUseFailure in place of PostToolUse for a call that failed (probed on
+  2.1.352: a Read of a missing file), so the row kept saying `reading ..` until the next call or
+  the turn's end, against what HANDOVER said. The event joins `EVENTS` and ends the call
+  (`8286ef8`; the master's settings carry the event too, where it does nothing).
+- The doc comment of `status::services` had slipped onto the new `context` (`f9f9a53`).
+
+### Open
+
+- A call Claude Code's sandbox blocks or a denied permission stops runs no hook after PreToolUse
+  (probed: a blocked `ls` ran PreToolUse only), so its text stays while the flow works, until the
+  next call begins or the turn ends. Recommendation: accept for now, it is in HANDOVER; a later
+  fix could drop a call at the next PreToolUse of any id (already so) and at PermissionRequest's
+  denial.
+- Not verified whether Codex and agy run PostToolUse for a failed call. Recommendation: check
+  once with a failing command in each; if not, the same stale text shows there.
+- `saaio statusline` reads the user's status line from `.claude/settings*.json` in its process
+  folder. If Claude Code starts the status line in the folder the agent has moved to
+  (`workspace.current_dir`) and not the launch folder, a `.claude/settings.json` in a nested
+  folder (a vendored repository) would get its command run, which plain Claude Code never does.
+  Not proven: a status line does not run in `claude -p`. Recommendation: before the merge, take
+  the folder from the input's `workspace.project_dir` (else the process folder), which is cheap
+  and removes the question.
+- `saaio statusline` does not read managed settings and has no guard against a user status line
+  that is itself `saaio statusline` (it then chains until the 5 s limit). Recommendation: leave
+  out a command that runs this binary's `statusline`; managed settings are Assumption 5.
+- Ending a call is read-then-remove, so of two hooks at the same instant a call that just began
+  can be removed by another's end. Cosmetic and rare; no change recommended.
+
+### Where to look
+
+1. `src/cli/commands/statusline.rs` `run` with `status_line::users` and
+   `process::output_with_input`: a command from a settings file run through `sh -c` on every
+   redraw; which folder, which files, the 5 s limit.
+2. `src/cli/commands/hook.rs` `record_live` and the forget at a turn's end, with
+   `src/adapter/*/live.rs`: when a call begins and ends per harness, and what stays stale.
+3. `src/store.rs` `call`, `context`, `write_beside`, `stamps`: two new files per flow, replaced
+   whole, a broken one read as none; `fold::with_live` decides when they show.
+4. `src/ui/sidebar/rows.rs` `flow_rows` and `meter.rs`: a row is now up to four lines and the
+   task count left it; the golden files show the look.
+
+Routine: `live.rs`, `view.rs`, the theme, the status output, the fuzz target, the docs.
+
+### Checks
+
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and
+  `cargo test --all-features` pass at `f9f9a53`. `.fuzz/` did not change after `e722c79`.
+- Claude Code's `/security-review` ran on `origin/main...HEAD` in its own agent: no finding at
+  its bar; its one candidate below it is the status line's folder above.
+- The production fixes were reviewed again by the same reviewer, not independently.
+- No end-to-end run of the UI in this review.
