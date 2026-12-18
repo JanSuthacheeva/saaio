@@ -22,6 +22,7 @@ mod setup;
 mod stack;
 mod start;
 mod status;
+mod statusline;
 mod store;
 mod support;
 mod trust;

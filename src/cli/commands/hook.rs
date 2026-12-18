@@ -180,7 +180,7 @@ fn handle(args: &Args, ctx: &Context) -> Reply {
 }
 
 /// The most of an event saaio hook reads.
-const MAX_EVENT: u64 = 16 << 20;
+pub(super) const MAX_EVENT: u64 = 16 << 20;
 
 /// The event `input` carries; Err when it is past MAX_EVENT, not UTF-8, or cannot be read.
 fn read_event(input: impl Read) -> Result<String> {

@@ -305,7 +305,7 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 
 - [x] Add `hook::record_live` and the forget at a turn's end, with `tests/cli/hooks.rs` cases per harness
 - [x] Add `process::output_with_input` with tests for output, failure and the limit
-- [ ] Add `saaio statusline` (`cli/commands/statusline.rs`, `Command::Statusline`) with `tests/cli/statusline.rs`
+- [x] Add `saaio statusline` (`cli/commands/statusline.rs`, `Command::Statusline`) with `tests/cli/statusline.rs`
 - [x] Show `context` in the status list and `doing`, `context` in the detail, with tests
 
 ### UI
