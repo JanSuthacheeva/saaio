@@ -478,8 +478,9 @@ Codex 0.172 and agy 1.6.0:
   PostToolUse ends, by the call's id). Claude Code (2.1.352) runs PostToolUseFailure in place of
   PostToolUse for a call that failed, such as a Read of a missing file, so that ends a call too;
   a call its sandbox or a denied permission stopped runs neither, and stays until the next call
-  begins or the turn ends. Both facts are state, not history, so they
-  live beside the log as `flows/<id>.call` and `flows/<id>.context`, replaced whole, and the fold
+  begins or the turn ends. Codex 0.172 and agy 1.6.0 run PostToolUse for a failed shell command
+  too (checked 2026-12-18 with `ls` of a missing folder: the call was gone before the next began).
+  Both facts are state, not history, so they live beside the log as `flows/<id>.call` and `flows/<id>.context`, replaced whole, and the fold
   lays them over the view (`fold::views`); a call left by an interrupted turn is forgotten when
   the turn ends and never shown outside working or delegated.
 

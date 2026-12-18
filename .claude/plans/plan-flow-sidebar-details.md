@@ -327,9 +327,12 @@ line: `Document::Silent`. It fails or passes 5 s: `Silent`, one line in server.l
 The user decided the review's open points: the first three are built, a blocked or denied call
 that stays until the next call or the turn's end and the read-then-remove race are accepted.
 
-- [ ] `saaio statusline` reads the settings and runs the user's status line in the input's `workspace.project_dir`, else the process folder, with a CLI test that a nested folder's settings are not used
-- [ ] `status_line::users` leaves out a command that runs `saaio statusline` (the next settings file's is used), with unit tests and a CLI test
-- [ ] Check with a failing command whether Codex and agy run PostToolUse for a failed call; end the call there too if they run another event or none
+- [x] `saaio statusline` reads the settings and runs the user's status line in the input's `workspace.project_dir`, else the process folder, with a CLI test that a nested folder's settings are not used
+- [x] `status_line::users` leaves out a command that runs `saaio statusline` (the next settings file's is used), with unit tests and a CLI test
+- [x] Check with a failing command whether Codex and agy run PostToolUse for a failed call; end the call there too if they run another event or none
+
+Checked on Codex 0.172 and agy 1.6.0 with a real worker each: both run PostToolUse for a failed
+shell command, so the call ends as it should and nothing changed.
 
 ## Review
 
