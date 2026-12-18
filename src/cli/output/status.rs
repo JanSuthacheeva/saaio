@@ -138,8 +138,6 @@ fn blockers(flow: &FlowView, full: bool) -> Vec<String> {
     rows
 }
 
-/// Where a flow's services stand: empty while they run or were never paused, else paused,
-/// pausing, resuming, pause-failed or resume-failed.
 /// How full the flow's context is, for the list: "41%"; empty until its harness said.
 fn context(flow: &FlowView) -> String {
     flow.context
@@ -147,6 +145,8 @@ fn context(flow: &FlowView) -> String {
         .unwrap_or_default()
 }
 
+/// Where a flow's services stand: empty while they run or were never paused, else paused,
+/// pausing, resuming, pause-failed or resume-failed.
 fn services(flow: &FlowView) -> &'static str {
     match &flow.services {
         Some(services) if services.status != ServiceStatus::Running => services.status.name(),
