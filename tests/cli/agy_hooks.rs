@@ -343,3 +343,67 @@ fn a_tool_call_shows_with_the_context_use_the_transcript_records() {
     assert_eq!(flow()["call"], Value::Null);
     assert_eq!(flow()["context"]["percent"], 4);
 }
+
+#[test]
+fn transcript_fallback_does_not_overwrite_an_exact_context_reading() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let exact = json!({
+        "percent": 63,
+        "tokens": 110_000,
+        "at": 10,
+        "exact": true,
+    });
+    fs::write(
+        home.path().join(format!("flows/{id}.context")),
+        exact.to_string(),
+    )
+    .unwrap();
+
+    let post = recorded(home.path(), "post_run_command", Some("transcript_tools"));
+    reply(&agy(home.path(), Some(&id), &post));
+
+    let stored: Value = serde_json::from_str(
+        &fs::read_to_string(home.path().join(format!("flows/{id}.context"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored, exact);
+}
+
+#[test]
+fn an_agy_masters_transcript_context_is_kept_unless_exact() {
+    let home = TempDir::new().unwrap();
+    let post = recorded(home.path(), "post_run_command", Some("transcript_tools"));
+    let master_hook = |home: &Path, payload: &str| {
+        let mut command = saaio_command(home);
+        command
+            .args(["hook", "agy"])
+            .current_dir(home)
+            .env("SAAIO_MASTER", "1")
+            .env("SAAIO_PROOF", key(home, "master"));
+        feed(command, payload)
+    };
+
+    reply(&master_hook(home.path(), &post));
+    let stored: Value = serde_json::from_str(
+        &fs::read_to_string(home.path().join("waits/master.context")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["percent"], 4);
+    assert_eq!(stored["tokens"], 12_339);
+    assert_eq!(stored["exact"], false);
+
+    let exact = json!({
+        "percent": 71,
+        "tokens": 140_000,
+        "at": 20,
+        "exact": true,
+    });
+    fs::write(home.path().join("waits/master.context"), exact.to_string()).unwrap();
+    reply(&master_hook(home.path(), &post));
+    let after: Value = serde_json::from_str(
+        &fs::read_to_string(home.path().join("waits/master.context")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after, exact);
+}

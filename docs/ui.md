@@ -85,17 +85,17 @@ Rows that do not fit end in `… N more`. The mark beside each name tells you it
 
 ### Context use
 
-A worker's context line shows how much of its context is used, so you see who needs `/compact`
+A session's context line shows how much of its context is used, so you see who needs `/compact`
 soon. The line and its percent change color as it fills:
 
 | Use | Color |
 | --- | --- |
-| below 80% | the done color, the percent faint |
-| 80% to 89% | the waiting color |
-| 90% and up | the blocked color |
+| up to 50% | the done color, the percent faint |
+| above 50% to 80% | the waiting color |
+| above 80% | the blocked color |
 
-On the rail the same shows as one tile (`■`) per worker: faint below 50%, then the three colors
-above. A session whose harness has not reported its context yet has no line and no tile.
+On the rail the same shows as one tile (`■`) per session in the three colors above. A session whose
+harness has not reported its context yet has no line and no tile.
 
 What 100% means depends on the harness, since each reports something else:
 
@@ -103,7 +103,7 @@ What 100% means depends on the harness, since each reports something else:
 | --- | --- | --- |
 | Claude Code | the size at which it compacts on its own | its status line, after every reply ([agents.md](agents.md#status-line)) |
 | Codex | the model's whole context window | the session's rollout, at every hook |
-| agy | 256,000 tokens, where it summarises the conversation by default | the session's transcript, at every hook |
+| agy | the auto-compaction ceiling reported by agy's status line (fallback: 256,000 tokens from the transcript) | its status line after every reply, with the transcript as fallback ([agents.md](agents.md#status-line)) |
 
 `saaio status <flow>` prints the same as `context: 41% (82113 tokens)`
 ([cli.md](cli.md#saaio-status)).

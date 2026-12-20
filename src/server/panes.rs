@@ -239,10 +239,13 @@ impl Server {
         if let Err(error) = self.store.set_busy(&waiter, busy) {
             server_log::write((self.clock)(), &format!("{error:#}"));
         }
-        if spec.key == PaneKey::Master
-            && let Err(error) = self.store.forget_master_turn()
-        {
-            server_log::write((self.clock)(), &format!("{error:#}"));
+        if spec.key == PaneKey::Master {
+            if let Err(error) = self.store.forget_master_turn() {
+                server_log::write((self.clock)(), &format!("{error:#}"));
+            }
+            if let Err(error) = self.store.forget_master_context() {
+                server_log::write((self.clock)(), &format!("{error:#}"));
+            }
         }
         let key = spec.key;
         let adapter = spec.adapter;

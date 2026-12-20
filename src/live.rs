@@ -19,6 +19,10 @@ pub struct Context {
     pub percent: u8,
     pub tokens: u64,
     pub at: u64,
+    /// True when the harness reported the percentage directly (status line), rather than an
+    /// estimate from its transcript.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 impl Context {
@@ -29,6 +33,7 @@ impl Context {
             percent: u8::try_from(percent).expect("at most 100"),
             tokens,
             at,
+            exact: false,
         })
     }
 }
@@ -60,8 +65,25 @@ mod tests {
             Some(Context {
                 percent: 6,
                 tokens: 17_683,
-                at: 7
+                at: 7,
+                exact: false,
             })
+        );
+    }
+
+    #[test]
+    fn a_context_without_exact_reads_as_not_exact() {
+        let parsed: Context =
+            serde_json::from_str(r#"{"percent":42,"tokens":1000,"at":7}"#).unwrap();
+
+        assert_eq!(
+            parsed,
+            Context {
+                percent: 42,
+                tokens: 1000,
+                at: 7,
+                exact: false,
+            }
         );
     }
 }

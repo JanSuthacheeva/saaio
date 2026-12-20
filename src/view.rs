@@ -93,22 +93,20 @@ pub struct ContextUse {
     pub tokens: u64,
 }
 
-/// How pressing a context use is: below 50 percent, below 80, below 90, from 90.
+/// How pressing a context use is: up to 50 percent, above 50, above 80.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Low,
     Mid,
     High,
-    Critical,
 }
 
 impl ContextUse {
     pub fn level(&self) -> Level {
         match self.percent {
-            0..50 => Level::Low,
-            50..80 => Level::Mid,
-            80..90 => Level::High,
-            _ => Level::Critical,
+            0..=50 => Level::Low,
+            51..=80 => Level::Mid,
+            _ => Level::High,
         }
     }
 }

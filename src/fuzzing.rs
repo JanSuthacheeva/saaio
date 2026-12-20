@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::adapter::claude_code::status_line;
+use crate::adapter::status_line;
 use crate::adapter::{Adapter, LineReader, Output, Reply};
 use crate::event::{EVENT_VERSION, Event};
 use crate::fold;

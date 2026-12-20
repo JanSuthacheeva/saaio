@@ -10,9 +10,13 @@ All notable changes to saaio are listed here. The format follows
 
 - The sidebar shows how full each worker's context is, as a line with its percent under the name,
   colored as it nears the point where the session needs `/compact`; the rail shows it as a tile.
-  It works for Claude Code, Codex and agy. For Claude Code, saaio sets the worker's status line to
-  `saaio statusline`, which still runs and shows your own
-  ([ui.md](docs/ui.md#context-use), [agents.md](docs/agents.md#status-line)).
+  The master's row (`0`) shows the same line and tile. It works for Claude Code, Codex and agy.
+  For Claude Code and agy, saaio wraps the session's status line with `saaio statusline` (and
+  `saaio statusline agy` for agy) per session without changing your saved settings, and still runs
+  and shows your own ([ui.md](docs/ui.md#context-use), [agents.md](docs/agents.md#status-line)).
+- agy sessions report agy's exact `context_window.used_percentage` (aligned with its
+  auto-compaction ceiling) through `saaio statusline agy`, keeping the 256,000-token transcript
+  count as the fallback; account fields such as `email` are never recorded or logged.
 - The sidebar names the tool call a worker runs now, such as `running cargo test` or
   `editing src/export.rs`, and the time it has worked in its current phase.
 - `saaio status` lists each flow's `context`, and `saaio status <flow>` its `doing` and `context`;
@@ -35,6 +39,12 @@ All notable changes to saaio are listed here. The format follows
 
 ### Changed
 
+- The context line and rail tile use three colors matching common status lines: green (`done`) up to
+  50%, yellow (`waiting`) above 50% to 80%, and red (`blocked`) above 80%; the percent stands out
+  above 50% ([ui.md](docs/ui.md#context-use)).
+- The UI–server protocol is version 10 (the master message now carries context use). After
+  upgrading, restart the running server with `saaio --stop`, then `saaio`, so the UI and server
+  match.
 - A sidebar row shows the time worked in the current phase where the plan's task count was; the
   count stays on the board and in `saaio status`.
 - `saaio status --json` is version 5: each flow gains `call` and `context`. The status list has a

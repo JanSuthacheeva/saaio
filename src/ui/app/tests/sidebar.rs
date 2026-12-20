@@ -459,6 +459,7 @@ fn a_long_place_loses_its_middle_but_keeps_the_branch_and_the_corner() {
         cwd: "/private/tmp/claude-501/-Users-jan-projects-flow/9e99090c-c805-4120-a341-a400210fb25e/scratchpad/ui-look/repo".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     });
 
     let narrow = Size { cols: 90, rows: 20 };
@@ -467,6 +468,7 @@ fn a_long_place_loses_its_middle_but_keeps_the_branch_and_the_corner() {
         cwd: "/private/tmp/claude-501/-Users-jan-projects-flow/9e99090c-c805-4120-a341-a400210fb25e/scratchpad/ui-look/repo".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     });
     let folded = render_at(&folded, narrow);
     let top = row(&folded, 0);
@@ -635,6 +637,7 @@ fn looking_at_the_master_clears_its_dot() {
         cwd: "/shop".into(),
         branch: None,
         turn: None,
+        context: None,
     });
     assert_eq!(app.master_state(), None, "a new master runs no turn yet");
 }
@@ -648,6 +651,34 @@ fn a_woken_turn_that_ends_idle_again_shows_the_dot_again() {
 
     app.on_server(master_at(State::Idle, 5));
     assert_eq!(app.master_state(), Some(State::Waiting));
+}
+
+#[test]
+fn a_masters_context_update_does_not_light_its_row_or_mark_it_unseen() {
+    let mut app = with_fleet();
+    app.on_server(master_at(State::Idle, 2));
+    app.on_input(Routed::Command(Command::Focus(1)));
+    assert_eq!(app.master_state(), None);
+    let context = crate::view::ContextUse {
+        percent: 62,
+        tokens: 124_000,
+    };
+
+    let effects = app.on_server(ServerMsg::Master {
+        cwd: "/Users/jan/projects/shop".into(),
+        branch: Some("main".into()),
+        turn: Some(MasterTurn {
+            state: State::Idle,
+            at: 2,
+        }),
+        context: Some(context),
+    });
+
+    assert!(effects.is_empty());
+    assert!(!app.changed.contains_key(&PaneKey::Master));
+    assert!(!app.master.unseen);
+    assert_eq!(app.master_state(), None);
+    assert_eq!(app.master.context, Some(context));
 }
 
 #[test]

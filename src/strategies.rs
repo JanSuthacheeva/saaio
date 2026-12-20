@@ -16,7 +16,7 @@ use crate::proto::{
     Cell, ClientMsg, Color, Flags, Frame, Modes, Mouse, PaneInfo, PaneKey, PaneStatus, Peer, Role,
     ServerMsg, Size,
 };
-use crate::view::{Board, MasterTurn, State};
+use crate::view::{Board, ContextUse, MasterTurn, State};
 use crate::workflow::{Phase, PhaseSpec, Workflow};
 
 /// Any text, control characters, quotes, newlines and non-ASCII included, up to 60 chars.
@@ -416,6 +416,10 @@ fn master_turn() -> impl Strategy<Value = MasterTurn> {
     (state, any::<u64>()).prop_map(|(state, at)| MasterTurn { state, at })
 }
 
+fn context_use() -> impl Strategy<Value = ContextUse> {
+    (any::<u8>(), any::<u64>()).prop_map(|(percent, tokens)| ContextUse { percent, tokens })
+}
+
 /// Every ServerMsg variant, fields at any value.
 pub fn server_msg() -> impl Strategy<Value = ServerMsg> {
     let status = prop_oneof![
@@ -445,8 +449,18 @@ pub fn server_msg() -> impl Strategy<Value = ServerMsg> {
         flow_id().prop_map(ServerMsg::Closed).boxed(),
         peer().prop_map(|by| ServerMsg::Detached { by }).boxed(),
         flow_id().prop_map(ServerMsg::NotOpen).boxed(),
-        (text(), texts(), prop::option::of(master_turn()))
-            .prop_map(|(cwd, branch, turn)| ServerMsg::Master { cwd, branch, turn })
+        (
+            text(),
+            texts(),
+            prop::option::of(master_turn()),
+            prop::option::of(context_use()),
+        )
+            .prop_map(|(cwd, branch, turn, context)| ServerMsg::Master {
+                cwd,
+                branch,
+                turn,
+                context,
+            })
             .boxed(),
         text().prop_map(ServerMsg::Clipboard).boxed(),
     ]

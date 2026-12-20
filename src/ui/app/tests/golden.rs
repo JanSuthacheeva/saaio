@@ -47,6 +47,7 @@ fn every_view_looks_as_it_did() {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     });
     golden("master-alone", &render_at(&alone, FLEET));
     alone.on_input(Routed::Command(Command::Board));
@@ -82,6 +83,15 @@ fn every_view_looks_as_it_did() {
     golden("rail", &render_at(&rail, FLEET));
 
     let mut detailed = board_app();
+    detailed.on_server(ServerMsg::Master {
+        cwd: "/Users/jan/projects/shop".into(),
+        branch: Some("main".into()),
+        turn: None,
+        context: Some(crate::view::ContextUse {
+            percent: 62,
+            tokens: 124_000,
+        }),
+    });
     let mut board = super::fleet();
     let uses = [(93, 186_000), (41, 82_000), (84, 168_000)];
     for (flow, (percent, tokens)) in board.flows.iter_mut().zip(uses) {

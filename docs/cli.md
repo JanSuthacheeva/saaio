@@ -713,7 +713,7 @@ and are not for manual use:
 | `saaio server` | `saaio`, when it opens the UI and no server runs. Owns every session. Log: `server.log` ([files.md](files.md)). |
 | `saaio hook claude-code`, `saaio hook codex`, `saaio hook agy` | the hooks saaio adds to each worker. Reads the hook's event on stdin (an event over 16 MiB is skipped) and reports what changes the flow. Prints nothing to stdout, except for agy its one JSON answer, never fails a worker's turn. Its errors go to `server.log`. For Codex, exits 2 at Stop to hand over news. |
 | `saaio turn` | `saaio hook`, once a worker's heavy command took the project's turn. Keeps it while the run lasts, then exits, which frees it. Says why in `server.log`. |
-| `saaio statusline` | the status line of a Claude Code worker or plain session. Reads Claude Code's status on stdin, keeps the flow's context use, then runs your own status line with the same input and prints its output ([agents.md](agents.md#status-line)). Its errors go to `server.log`. |
+| `saaio statusline [agy]` | the status line of a Claude Code (default) or agy session (worker, plain session, or master). Reads the status JSON on stdin, keeps the session's exact context use (never recording or logging account fields such as `email`), then runs your own status line with the same input and prints its output ([agents.md](agents.md#status-line)). Its errors go to `server.log`. |
 | `saaio wait [--master]` | Claude Code sessions, as a background hook. Sleeps until there is news for the session, prints it to stderr and exits 2, which wakes the session. `--master` waits for the master's news. |
 
 ## Output, errors and exit codes

@@ -78,6 +78,7 @@ pub(super) fn with_state<R>(
             peek: &[],
             master: Some("~/shop · main"),
             master_state: None,
+            master_context: None,
             now: NOW,
             spin: 0,
             changed: &changed,

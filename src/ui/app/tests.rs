@@ -204,6 +204,7 @@ fn master_at(state: State, at: u64) -> ServerMsg {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
         turn: Some(MasterTurn { state, at }),
+        context: None,
     }
 }
 
@@ -272,6 +273,7 @@ fn board_app() -> App {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     });
     app
 }

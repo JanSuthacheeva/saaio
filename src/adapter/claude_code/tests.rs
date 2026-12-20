@@ -668,12 +668,12 @@ fn turns_the_system_prompt_record_off_on_resume_where_it_can() {
 }
 
 #[test]
-fn a_worker_and_a_plain_session_get_saaios_status_line_and_the_master_keeps_its_own() {
+fn every_session_gets_saaios_status_line() {
     let exe = Path::new("/bin/saaio");
     let parsed = |text: String| serde_json::from_str::<Value>(&text).unwrap();
     let line = json!({ "type": "command", "command": "'/bin/saaio' statusline" });
 
     assert_eq!(parsed(settings(exe))["statusLine"], line);
     assert_eq!(parsed(plain_settings(exe))["statusLine"], line);
-    assert_eq!(parsed(master_settings(exe)).get("statusLine"), None);
+    assert_eq!(parsed(master_settings(exe))["statusLine"], line);
 }

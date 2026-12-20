@@ -47,6 +47,13 @@ impl Sidebar<'_> {
             key: Some(PaneKey::Master),
             mark,
         });
+        if let Some(context) = self.master_context {
+            rows.push(Row {
+                line: self.meter(context),
+                key: Some(PaneKey::Master),
+                mark,
+            });
+        }
         if let Some(place) = self.master {
             rows.push(Row {
                 line: Line::styled(
@@ -152,7 +159,9 @@ impl Sidebar<'_> {
             mark,
         };
         let mut rows = vec![row(split(first, right, width))];
-        rows.extend(self.meter(flow).map(row));
+        if let Some(context) = flow.context {
+            rows.push(row(self.meter(context)));
+        }
         rows.push(row(split(second, second_right, width)));
         if let Some((text, style)) = self.note(flow, status) {
             let mut third = lead("    ");

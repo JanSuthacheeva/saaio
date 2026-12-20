@@ -27,6 +27,7 @@ const HOOKS_DIR: &str = "hooks";
 const SEEN_FILE: &str = "master.seen";
 const MASTER_SESSION_FILE: &str = "master.session";
 const MASTER_TURN_FILE: &str = "master.turn";
+const MASTER_CONTEXT_FILE: &str = "master.context";
 const BUSY_TURN: &str = "turn";
 const BUSY_TYPED: &str = "typed";
 
@@ -407,6 +408,22 @@ impl Store {
     /// Forgets it, as a master process starts without a turn.
     pub fn forget_master_turn(&self) -> Result<()> {
         self.remove_wait(MASTER_TURN_FILE)
+    }
+
+    /// How full the master's context is; None before its harness said or when the file does not
+    /// parse.
+    pub fn master_context(&self) -> Option<ContextUse> {
+        serde_json::from_str(&self.read_wait(MASTER_CONTEXT_FILE)?).ok()
+    }
+
+    pub fn set_master_context(&self, context: &ContextUse) -> Result<()> {
+        let text = serde_json::to_string(context).expect("a context use serialises");
+        self.write_wait(MASTER_CONTEXT_FILE, &text)
+    }
+
+    /// Forgets it, as a master process starts without a context reading.
+    pub fn forget_master_context(&self) -> Result<()> {
+        self.remove_wait(MASTER_CONTEXT_FILE)
     }
 
     /// What the master was last woken for; None before its first wake.
@@ -813,6 +830,33 @@ mod tests {
         fs::write(dir.path().join("waits/master.turn"), "{\"state\":").unwrap();
 
         assert_eq!(store.master_turn(), None);
+    }
+
+    #[test]
+    fn keeps_and_forgets_the_masters_context() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let context = ContextUse {
+            percent: 42,
+            tokens: 84_000,
+            at: 9,
+            exact: true,
+        };
+
+        assert_eq!(store.master_context(), None);
+        store.set_master_context(&context).unwrap();
+        assert_eq!(store.master_context(), Some(context));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("waits/master.context")).unwrap(),
+            r#"{"percent":42,"tokens":84000,"at":9,"exact":true}"#
+        );
+
+        store.forget_master_context().unwrap();
+        store.forget_master_context().unwrap();
+        assert_eq!(store.master_context(), None, "forgetting twice is no error");
+
+        fs::write(dir.path().join("waits/master.context"), "{\"percent\":").unwrap();
+        assert_eq!(store.master_context(), None, "a file that does not parse");
     }
 
     #[test]

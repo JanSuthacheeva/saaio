@@ -42,10 +42,14 @@ impl Rail<'_> {
             ])),
             plain(Line::styled("─".repeat(width), theme.ui.rule)),
             Row {
-                line: Line::from(vec![
-                    Span::styled(" 0 ", digit(master)),
-                    sidebar.master_glyph(),
-                ]),
+                line: {
+                    let mut spans =
+                        vec![Span::styled(" 0 ", digit(master)), sidebar.master_glyph()];
+                    if let Some(context) = sidebar.master_context {
+                        spans.extend([Span::raw(" "), sidebar.tile(context)]);
+                    }
+                    Line::from(spans)
+                },
                 key: Some(PaneKey::Master),
                 mark: mark(master),
             },
@@ -67,8 +71,8 @@ impl Rail<'_> {
                 Span::styled(sidebar.glyph(flow.state), tone),
             ];
             // How full its context is, in the rail's last column.
-            if let Some(tile) = sidebar.tile(flow) {
-                spans.extend([Span::raw(" "), tile]);
+            if let Some(context) = flow.context {
+                spans.extend([Span::raw(" "), sidebar.tile(context)]);
             }
             rows.push(Row {
                 line: Line::from(spans),
@@ -119,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_whose_context_use_is_known_gets_a_tile_in_the_last_column() {
+    fn the_master_and_workers_with_a_context_use_get_a_tile_in_the_last_column() {
         let flows = vec![worker("a", Some(93)), worker("b", None)];
         let board = Board {
             version: VIEW_VERSION,
@@ -139,6 +143,10 @@ mod tests {
                 peek: &[],
                 master: None,
                 master_state: None,
+                master_context: Some(ContextUse {
+                    percent: 62,
+                    tokens: 0,
+                }),
                 now: 0,
                 spin: 0,
                 changed: &changed,
@@ -149,15 +157,22 @@ mod tests {
         };
 
         let rows = rail.rows(12);
-        let of = |key: &str| {
-            let key = Some(PaneKey::Flow(fixtures::flow_id(key)));
-            rows.iter().find(|row| row.key == key).unwrap()
-        };
+        let of = |key: PaneKey| rows.iter().find(|row| row.key == Some(key)).unwrap();
 
-        let full = &of("a").line;
+        let master = &of(PaneKey::Master).line;
+        assert!(master.to_string().ends_with(" ■"), "{master}");
+        assert_eq!(fit::columns(&master.to_string()), usize::from(RAIL_WIDTH));
+        assert_eq!(master.spans.last().unwrap().style, theme.state.waiting);
+
+        let full = &of(PaneKey::Flow(fixtures::flow_id("a"))).line;
         assert!(full.to_string().ends_with(" ■"), "{full}");
         assert_eq!(fit::columns(&full.to_string()), usize::from(RAIL_WIDTH));
         assert_eq!(full.spans.last().unwrap().style, theme.state.blocked);
-        assert!(!of("b").line.to_string().contains('■'));
+        assert!(
+            !of(PaneKey::Flow(fixtures::flow_id("b")))
+                .line
+                .to_string()
+                .contains('■')
+        );
     }
 }

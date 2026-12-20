@@ -457,6 +457,7 @@ fn hook(
         Hooked::Master => {
             record_master_session(store, &kinds, log);
             record_master_turn(store, &kinds, log, now);
+            record_master_context(store, adapter, payload, &last_line, log, now);
             Waiter::Master
         }
         Hooked::Flow(id) => {
@@ -503,7 +504,8 @@ fn hook(
 
 /// Keeps a flow's running call and context use as this payload tells them: a call that begins,
 /// and forgets it when the call that ends is the one kept (of two at once the later one stays);
-/// the context use its harness's transcript records. A write that fails goes to server.log.
+/// the context use its harness's transcript records, unless an exact status-line reading is kept.
+/// A write that fails goes to server.log.
 fn record_live(
     store: &Store,
     adapter: Adapter,
@@ -528,11 +530,35 @@ fn record_live(
         },
         None => Ok(()),
     };
-    let measured = match adapter.context(payload, last_line, now) {
-        Some(context) => store.set_context(id, &context),
-        None => Ok(()),
+    let measured = if store.context(id).is_some_and(|context| context.exact) {
+        Ok(())
+    } else {
+        match adapter.context(payload, last_line, now) {
+            Some(context) => store.set_context(id, &context),
+            None => Ok(()),
+        }
     };
     for error in [kept, measured].into_iter().filter_map(Result::err) {
+        log.error(&format!("{error:#}"));
+    }
+}
+
+/// Keeps the master's context use from its transcript, unless an exact status-line reading is
+/// already kept. A write that fails goes to server.log.
+fn record_master_context(
+    store: &Store,
+    adapter: Adapter,
+    payload: &Value,
+    last_line: &LineReader,
+    log: &Log,
+    now: u64,
+) {
+    if store.master_context().is_some_and(|context| context.exact) {
+        return;
+    }
+    if let Some(context) = adapter.context(payload, last_line, now)
+        && let Err(error) = store.set_master_context(&context)
+    {
         log.error(&format!("{error:#}"));
     }
 }

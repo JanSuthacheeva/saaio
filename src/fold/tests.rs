@@ -2126,7 +2126,7 @@ mod live {
         let level = |percent| ContextUse { percent, tokens: 0 }.level();
 
         assert_eq!(
-            [0, 49, 50, 79, 80, 89, 90, 100].map(level),
+            [0, 50, 51, 80, 81, 100].map(level),
             [
                 Level::Low,
                 Level::Low,
@@ -2134,8 +2134,6 @@ mod live {
                 Level::Mid,
                 Level::High,
                 Level::High,
-                Level::Critical,
-                Level::Critical
             ]
         );
     }
