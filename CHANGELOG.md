@@ -35,6 +35,8 @@ All notable changes to saaio are listed here. The format follows
 
 ### Fixed
 
+- A worker that asks a question and then lists the options to pick from is `waiting`, not done
+  or idle with the last option as its note.
 - A tab a session prints, as Antigravity CLI and `make` do, no longer reaches your terminal as a
   tab, which shifted the rest of that line and the sidebar beside it.
 - On Linux, a session that exited before it read everything typed into it no longer leaves a
