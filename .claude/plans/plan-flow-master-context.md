@@ -212,3 +212,31 @@ fn record_master_context(store: &Store, adapter: Adapter, payload: &Value, last_
 - [x] Add CLI E2E tests in `tests/cli/statusline.rs` and `tests/cli/agy_hooks.rs` covering master proof, `agy` status line, `enabled: false`, startup 0%, no email leaked, `exact` precedence, and transcript fallback
 - [x] Update `CLAUDE.md` (plan list), `CHANGELOG.md` (including `saaio --stop` restart note for protocol 10), `docs/agents.md`, `docs/cli.md`, `docs/files.md`, `docs/ui.md`, and `docs/HANDOVER.md`
 - [x] Run end-to-end check with a scratch `SAAIO_HOME` and minimal `agy` usage verifying exact context percentage, no email recorded or logged, user settings untouched, and clean `saaio --stop`
+
+## Review
+
+### Fixed
+
+- `src/ui/app/tests/sidebar.rs` `a_masters_context_update_does_not_light_its_row_or_mark_it_unseen`: tested with `turn: None`, where `App::master_state()` short-circuits before checking `unseen`, so it would still pass if a context update set `unseen` or dropped `context`. Updated to keep a seen `State::Idle` turn and assert `!app.master.unseen`, `app.master_state() == None`, and `app.master.context == Some(context)` (`f5169fa`).
+- `CLAUDE.md` adapter summary: still pointed to `claude_code/status_line.rs`, described `agy.rs` as passing only folder trust, and omitted `record_master_context`. Updated to match `src/adapter/status_line.rs`, `agy::settings`, and `hook::record_master_context` (`e655968`).
+
+### Open
+
+- **Non-atomic check-then-write between `saaio hook` and `saaio statusline` (unreproduced, low risk):** `hook::record_live` and `hook::record_master_context` read `context.exact` before writing the transcript estimate, so a hook finishing right after the first status-line reply could overwrite `exact: true` once with `exact: false` until the next status-line update. Recommendation: leave as-is unless observed in practice; locking adds complexity for a best-effort file and the next reply restores `exact: true`.
+- **`status_line::own` suffix matching (low risk):** skips single-space `statusline agy`, `statusline claude-code`, and bare `statusline`, matching what saaio generates; extra spaces or a quoted adapter name would not be skipped by `own()`, though `SAAIO_STATUSLINE=1` still prevents recursion. Recommendation: leave as-is unless users hand-write wrapped status-line commands.
+
+### Where to look
+
+1. `src/adapter/status_line.rs` `context()`, `users()`, `own()` and `src/cli/commands/statusline.rs` `run()`, `settings_for()`: pre-reply `0%` guard, `exact: true`, no account fields (`email`) read or logged, `"enabled": false` hiding farther settings, proof check for `Waiter::Master`, and `SAAIO_STATUSLINE=1` recursion guard.
+2. `src/cli/commands/hook.rs` `record_live()` and `record_master_context()`: `exact: true` precedence over transcript fallback for both workers and the master.
+3. `src/server/panes.rs` `open_pane()`, `src/server/conn.rs` `send_master()`, and `src/ui/app/messages.rs` `on_server(ServerMsg::Master)`: `waits/master.context` cleared on master open/restart, pushed on protocol 10 without touching `changed`, `unseen`, or notifications.
+4. `src/view.rs` `Level` / `ContextUse::level()`, `src/ui/theme.rs` `level_style()`, and `src/ui/sidebar/meter.rs`: three-level color thresholds (`0..=50` done, `51..=80` waiting, `81..` blocked) and percent emphasis above 50%.
+
+Routine/skimmable: `src/live.rs`, `src/store.rs`, `src/proto.rs`/`src/proto/tests.rs`, `src/strategies.rs`, `src/ui/sidebar.rs` test struct initializers, `src/ui/board/fixtures.rs`, golden files, and docs (`CHANGELOG.md`, `docs/`).
+
+### Checks
+
+- Full test suite, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo fmt` passed at `b64d3d5` (prior to this review).
+- After `f5169fa` and `e655968` (test-only and doc-only fixes; no production code changed, so no second fix-review pass was required): `cargo test --lib -- a_masters_context_update_does_not_light_its_row_or_mark_it_unseen`, `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings` passed.
+- Security review tool (`/security-review` / `codex-security:security-diff-scan`): not available in this harness, skipped.
+
