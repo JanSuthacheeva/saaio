@@ -1,19 +1,29 @@
-//! Claude Code's status line: saaio's entry in `--settings`, the context use its input reports,
-//! and the user's own command (pure)
+//! Custom status line shared by Claude Code and agy: saaio's entry in `--settings`, the context
+//! use its input reports, and the user's own command (pure)
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::Adapter;
 use crate::live::Context;
 
-/// The statusLine entry of --settings: a command that runs `<flow_exe> statusline`. One in
-/// --settings takes the place of the user's own, which `saaio statusline` runs itself.
-pub(super) fn entry(flow_exe: &Path) -> Value {
-    json!({
-        "type": "command",
-        "command": format!("{} statusline", shell_quoted(&flow_exe.display().to_string())),
-    })
+/// The statusLine entry of --settings: a command that runs `<flow_exe> statusline` (Claude Code)
+/// or `<flow_exe> statusline agy` (agy). One in --settings takes the place of the user's own,
+/// which `saaio statusline` runs itself.
+pub(super) fn entry(flow_exe: &Path, adapter: Adapter) -> Value {
+    let exe = shell_quoted(&flow_exe.display().to_string());
+    match adapter {
+        Adapter::Agy => json!({
+            "type": "command",
+            "command": format!("{exe} statusline agy"),
+            "enabled": true,
+        }),
+        Adapter::ClaudeCode | Adapter::Codex => json!({
+            "type": "command",
+            "command": format!("{exe} statusline"),
+        }),
+    }
 }
 
 /// `text` in single quotes for a shell, a quote inside it closed and escaped.
@@ -22,25 +32,31 @@ fn shell_quoted(text: &str) -> String {
 }
 
 /// The context use a status line input reports: context_window.used_percentage, which Claude Code
-/// counts against the point where it compacts by itself, and total_input_tokens. None while it
-/// has no percentage yet, before the session's first response.
+/// and agy count against the point where they compact by themselves, and total_input_tokens. None
+/// before the session's first response: Claude Code sends null percentage, while agy sends 0 with
+/// no tokens and null current_usage. Never reads account fields such as email.
 pub fn context(input: &Value, now: u64) -> Option<Context> {
     let window = &input["context_window"];
     let percent = window["used_percentage"].as_f64()?;
     if !(0.0..=f64::from(u8::MAX)).contains(&percent) {
         return None;
     }
+    let tokens = window["total_input_tokens"].as_u64().unwrap_or(0);
+    if percent == 0.0 && tokens == 0 && window["current_usage"].is_null() {
+        return None;
+    }
     Some(Context {
         percent: (percent.round() as u8).min(100),
-        tokens: window["total_input_tokens"].as_u64().unwrap_or(0),
+        tokens,
         at: now,
-        exact: false,
+        exact: true,
     })
 }
 
 /// The command of the user's own status line: of the first of `settings`, nearest first, that
-/// sets a statusLine other than saaio's own (`exe statusline`, which would run itself again);
-/// None when that one is not of type command or names none.
+/// sets a statusLine other than saaio's own (`exe statusline`, with or without an adapter name,
+/// which would run itself again); None when that one is disabled (`"enabled": false`), is not of
+/// type command, or names none.
 pub fn users<'a>(settings: &'a [Value], exe: &Path) -> Option<&'a str> {
     let line = settings
         .iter()
@@ -48,13 +64,22 @@ pub fn users<'a>(settings: &'a [Value], exe: &Path) -> Option<&'a str> {
         .find(|line| {
             !line.is_null() && !line["command"].as_str().is_some_and(|line| own(line, exe))
         })?;
+    if line["enabled"] == Value::Bool(false) {
+        return None;
+    }
     let command = line["command"].as_str()?.trim();
     (line["type"] == "command" && !command.is_empty()).then_some(command)
 }
 
-/// Whether a command is `saaio statusline`: of this binary, or of any program called saaio.
+/// Whether a command is `saaio statusline` (with an optional adapter name): of this binary, or of
+/// any program called saaio.
 fn own(command: &str, exe: &Path) -> bool {
-    let Some(program) = command.trim().strip_suffix("statusline") else {
+    let trimmed = command.trim();
+    let Some(program) = trimmed
+        .strip_suffix("statusline agy")
+        .or_else(|| trimmed.strip_suffix("statusline claude-code"))
+        .or_else(|| trimmed.strip_suffix("statusline"))
+    else {
         return false;
     };
     if !program.ends_with(char::is_whitespace) {
@@ -88,8 +113,16 @@ mod tests {
     #[test]
     fn runs_saaio_statusline_as_the_status_line() {
         assert_eq!(
-            entry(Path::new("/opt/my tools/saaio")),
+            entry(Path::new("/opt/my tools/saaio"), Adapter::ClaudeCode),
             json!({ "type": "command", "command": "'/opt/my tools/saaio' statusline" })
+        );
+        assert_eq!(
+            entry(Path::new("/opt/my tools/saaio"), Adapter::Agy),
+            json!({
+                "type": "command",
+                "command": "'/opt/my tools/saaio' statusline agy",
+                "enabled": true,
+            })
         );
         assert_eq!(shell_quoted("/it's/saaio"), r"'/it'\''s/saaio'");
     }
@@ -102,14 +135,52 @@ mod tests {
                 percent: 15,
                 tokens: 60_970,
                 at: 9,
-                exact: false,
+                exact: true,
             })
         );
     }
 
     #[test]
-    fn knows_no_context_use_before_claude_code_has_a_percentage() {
+    fn knows_no_context_use_before_the_first_response() {
         assert_eq!(context(&fixture("status_line_start"), 9), None);
+        assert_eq!(
+            context(
+                &json!({
+                    "product": "antigravity",
+                    "email": "user@example.com",
+                    "context_window": {
+                        "total_input_tokens": 0,
+                        "context_window_size": 1_048_576,
+                        "used_percentage": 0,
+                        "current_usage": null,
+                    },
+                }),
+                9,
+            ),
+            None,
+            "agy sends 0% with null current_usage while initializing"
+        );
+        assert_eq!(
+            context(
+                &json!({
+                    "product": "antigravity",
+                    "context_window": {
+                        "total_input_tokens": 42,
+                        "context_window_size": 1_048_576,
+                        "used_percentage": 0,
+                        "current_usage": { "input_tokens": 42 },
+                    },
+                }),
+                9,
+            ),
+            Some(Context {
+                percent: 0,
+                tokens: 42,
+                at: 9,
+                exact: true,
+            }),
+            "a real reply that rounds to 0% is kept"
+        );
         assert_eq!(context(&json!({}), 9), None);
         assert_eq!(context(&json!("text"), 9), None);
     }
@@ -145,13 +216,19 @@ mod tests {
     }
 
     #[test]
-    fn a_nearer_status_line_that_is_no_command_hides_a_farther_one() {
+    fn a_nearer_status_line_that_is_no_command_or_disabled_hides_a_farther_one() {
         let off = json!({ "statusLine": { "type": "other" } });
         let empty = json!({ "statusLine": { "type": "command", "command": " " } });
+        let disabled =
+            json!({ "statusLine": { "type": "command", "command": "agy.sh", "enabled": false } });
+        let enabled =
+            json!({ "statusLine": { "type": "command", "command": "agy.sh", "enabled": true } });
         let far = json!({ "statusLine": { "type": "command", "command": "far.sh" } });
 
         assert_eq!(users(&[off, far.clone()], Path::new(EXE)), None);
-        assert_eq!(users(&[empty, far], Path::new(EXE)), None);
+        assert_eq!(users(&[empty, far.clone()], Path::new(EXE)), None);
+        assert_eq!(users(&[disabled, far], Path::new(EXE)), None);
+        assert_eq!(users(&[enabled], Path::new(EXE)), Some("agy.sh"));
     }
 
     mod properties {
@@ -178,8 +255,11 @@ mod tests {
 
         for own in [
             "saaio statusline",
+            "saaio statusline agy",
+            "saaio statusline claude-code",
             " ~/.cargo/bin/saaio  statusline ",
             "'/opt/my tools/saaio' statusline",
+            "'/opt/my tools/saaio' statusline agy",
             "\"/usr/local/bin/saaio\" statusline",
         ] {
             assert_eq!(

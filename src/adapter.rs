@@ -5,6 +5,7 @@ mod answer;
 pub mod calls;
 pub mod claude_code;
 pub mod codex;
+pub mod status_line;
 pub mod transcript;
 
 use std::path::{Path, PathBuf};

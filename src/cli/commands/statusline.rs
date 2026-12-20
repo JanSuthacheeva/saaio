@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 use super::hook::MAX_EVENT;
-use crate::adapter::claude_code::status_line;
+use crate::adapter::status_line;
 use crate::cli::context::Context;
 use crate::cli::output::Document;
 use crate::id::FlowId;
