@@ -168,7 +168,7 @@ impl Adapter {
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
                 .chain(self.instruct(&instructions))
                 .collect(),
-            Adapter::Agy => trusted.map(agy::trusted_folder).unwrap_or_default(),
+            Adapter::Agy => agy::settings(flow_exe, trusted),
         }
     }
 
@@ -204,7 +204,7 @@ impl Adapter {
                 .into_iter()
                 .chain(trusted.map(codex::trusted_folder).unwrap_or_default())
                 .collect(),
-            Adapter::Agy => trusted.map(agy::trusted_folder).unwrap_or_default(),
+            Adapter::Agy => agy::settings(flow_exe, trusted),
         }
     }
 
@@ -321,7 +321,7 @@ impl Adapter {
                 claude_code::master_settings(flow_exe),
             ],
             Adapter::Codex => codex::hooks(flow_exe),
-            Adapter::Agy => Vec::new(),
+            Adapter::Agy => agy::settings(flow_exe, None),
         };
         wiring.extend(self.instruct(instructions));
         if !fresh {
@@ -636,23 +636,36 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     }
 
     #[test]
-    fn agy_takes_only_its_folders_trust_as_arguments_and_the_rest_from_its_plugin() {
+    fn agy_takes_its_status_line_and_optional_trust_as_settings_and_the_rest_from_its_plugin() {
         let exe = Path::new("/bin/saaio");
         let folder = Path::new("/work \"tree\"");
         let current = semver::Version::new(1, 5, 31);
+        let status_line = serde_json::json!({
+            "type": "command",
+            "command": "'/bin/saaio' statusline agy",
+            "enabled": true,
+        });
 
         let worker = Adapter::Agy.wiring(exe, Some(folder), Some("main"));
         assert_eq!(worker[0], "--settings");
         let settings: Value = serde_json::from_str(&worker[1]).unwrap();
         assert_eq!(
             settings,
-            serde_json::json!({ "trustedWorkspaces": ["/work \"tree\""] })
+            serde_json::json!({
+                "statusLine": status_line,
+                "trustedWorkspaces": ["/work \"tree\""],
+            })
         );
         assert_eq!(worker.len(), 2);
         assert_eq!(Adapter::Agy.plain_wiring(exe, Some(folder)), worker);
+        let untrusted = Adapter::Agy.wiring(exe, None, None);
+        let untrusted_settings: Value = serde_json::from_str(&untrusted[1]).unwrap();
+        assert_eq!(
+            untrusted_settings,
+            serde_json::json!({ "statusLine": status_line })
+        );
+        assert_eq!(Adapter::Agy.plain_wiring(exe, None), untrusted);
         let none = Vec::<String>::new();
-        assert_eq!(Adapter::Agy.wiring(exe, None, None), none);
-        assert_eq!(Adapter::Agy.plain_wiring(exe, None), none);
         assert_eq!(Adapter::Agy.resume_wiring(Some(&current)), none);
         assert_eq!(Adapter::Agy.instruct("be brief"), none);
         assert_eq!(Adapter::Agy.waiter_env(), vec![]);
@@ -673,14 +686,19 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
     fn opens_a_fresh_agy_master_with_a_first_prompt() {
         let exe = Path::new("/bin/saaio");
         let argv = || vec!["agy".to_string(), "-i=".to_string()];
+        let settings = agy::settings(exe, None);
 
-        assert_eq!(
-            Adapter::Agy.wire_master(argv(), exe, "md", true, None),
-            ["agy", "-i=", "-i", MASTER_OPENING]
-        );
+        let mut fresh = vec!["agy".to_string()];
+        fresh.extend(settings.clone());
+        fresh.extend(["-i=".to_string(), "-i".to_string(), MASTER_OPENING.to_string()]);
+        assert_eq!(Adapter::Agy.wire_master(argv(), exe, "md", true, None), fresh);
+
+        let mut resumed = vec!["agy".to_string()];
+        resumed.extend(settings);
+        resumed.push("-i=".to_string());
         assert_eq!(
             Adapter::Agy.wire_master(argv(), exe, "md", false, None),
-            argv()
+            resumed
         );
     }
 

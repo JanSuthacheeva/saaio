@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::adapter::answer::turn_end;
 use crate::adapter::calls::created_merge_request;
-use crate::adapter::{LineReader, Reply, Turn, cut, typed_skill};
+use crate::adapter::{Adapter, LineReader, Reply, Turn, cut, status_line, typed_skill};
 use crate::default_file::DefaultFile;
 use crate::event::{Choice, EventKind, Question};
 use crate::id::SessionId;
@@ -59,9 +59,13 @@ pub fn pane_env(flow_exe: &Path) -> Vec<(String, String)> {
     ]
 }
 
-/// The arguments that make agy trust one folder for this session, without changing its settings.
-pub fn trusted_folder(folder: &Path) -> Vec<String> {
-    let settings = json!({ "trustedWorkspaces": [folder.display().to_string()] });
+/// The arguments that pass saaio's status line (and, when `trusted` is set, trust for that
+/// folder) for this session only, without changing agy's saved settings.
+pub fn settings(flow_exe: &Path, trusted: Option<&Path>) -> Vec<String> {
+    let mut settings = json!({ "statusLine": status_line::entry(flow_exe, Adapter::Agy) });
+    if let Some(folder) = trusted {
+        settings["trustedWorkspaces"] = json!([folder.display().to_string()]);
+    }
     vec!["--settings".to_string(), settings.to_string()]
 }
 

@@ -113,12 +113,13 @@ fn report_hooks(flow_exe: &Path) -> serde_json::Map<String, Value> {
         .collect()
 }
 
-/// The master's --settings JSON: report_hooks and `<flow_exe> wait --master` on each event in
-/// WAIT_EVENTS; the waiter itself reads [master] wake.
+/// The master's --settings JSON: report_hooks, `<flow_exe> wait --master` on each event in
+/// WAIT_EVENTS, and saaio's status line; the waiter itself reads [master] wake.
 pub fn master_settings(flow_exe: &Path) -> String {
     let mut hooks = report_hooks(flow_exe);
     arm(&mut hooks, &waiter(flow_exe, &["wait", "--master"]));
-    json!({ "hooks": hooks }).to_string()
+    json!({ "hooks": hooks, "statusLine": status_line::entry(flow_exe, Adapter::ClaudeCode) })
+        .to_string()
 }
 
 /// Adds `waiter` to each event in WAIT_EVENTS; settings and master_settings share it.
