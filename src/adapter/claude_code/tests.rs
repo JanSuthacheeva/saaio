@@ -177,6 +177,20 @@ fn a_turn_that_asks_beside_running_subagents_waits_for_the_person() {
 }
 
 #[test]
+fn a_question_before_its_options_beside_running_subagents_waits_for_the_person() {
+    let mut asking = fixture("stop_subagents");
+    let text = "Which color do you prefer?\n\n1. Red\n2. Blue";
+    asking["last_assistant_message"] = json!(text);
+    assert_eq!(
+        translate(&asking, &phases()),
+        vec![
+            EventKind::Answer { text: text.into() },
+            waiting("Which color do you prefer?")
+        ]
+    );
+}
+
+#[test]
 fn a_turn_ends_beside_shells_and_monitors_which_may_never_finish() {
     let sleeping = "The sleeper is still running.";
     let mut shell = fixture("stop_background");
