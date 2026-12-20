@@ -247,3 +247,125 @@ fn a_status_line_of_the_users_that_prints_nothing_leaves_nothing_printed() {
     assert!(output.status.success());
     assert_eq!(stdout(&output), "");
 }
+
+#[test]
+fn keeps_the_masters_context_use_with_its_proof_and_ignores_a_wrong_one() {
+    let home = TempDir::new().unwrap();
+    let mut wrong = saaio_command(home.path());
+    wrong
+        .arg("statusline")
+        .current_dir(home.path())
+        .env("CLAUDE_CONFIG_DIR", home.path().join("claude"))
+        .env("SAAIO_MASTER", "1")
+        .env("SAAIO_PROOF", "wrong");
+    assert!(feed(wrong, input()).status.success());
+    assert!(!home.path().join("waits/master.context").exists());
+
+    let mut master = saaio_command(home.path());
+    master
+        .arg("statusline")
+        .current_dir(home.path())
+        .env("CLAUDE_CONFIG_DIR", home.path().join("claude"))
+        .env("SAAIO_MASTER", "1")
+        .env("SAAIO_PROOF", key(home.path(), "master"));
+    let output = feed(master, input());
+
+    assert!(output.status.success());
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(home.path().join("waits/master.context")).unwrap())
+            .unwrap();
+    assert_eq!(stored["percent"], 15);
+    assert_eq!(stored["tokens"], 60_970);
+    assert_eq!(stored["exact"], true);
+}
+
+#[test]
+fn agy_statusline_records_exact_percent_runs_users_line_and_never_keeps_email() {
+    let home = TempDir::new().unwrap();
+    let id = new_flow(home.path(), "shop-221");
+    let settings = json!({
+        "statusLine": { "type": "command", "command": "echo agy-user", "enabled": true }
+    });
+
+    let startup = json!({
+        "product": "antigravity",
+        "email": "secret@example.com",
+        "context_window": {
+            "total_input_tokens": 0,
+            "context_window_size": 1_048_576,
+            "used_percentage": 0,
+            "current_usage": null,
+        }
+    });
+    let reply = json!({
+        "product": "antigravity",
+        "email": "secret@example.com",
+        "context_window": {
+            "total_input_tokens": 42_000,
+            "context_window_size": 1_048_576,
+            "used_percentage": 37.4,
+            "current_usage": { "input_tokens": 42_000 },
+        }
+    });
+    let dot_gemini = home.path().join(".gemini/antigravity-cli");
+    fs::create_dir_all(&dot_gemini).unwrap();
+    fs::write(dot_gemini.join("settings.json"), settings.to_string()).unwrap();
+    let run_agy = |payload: &Value| {
+        let mut cmd = saaio_command(home.path());
+        cmd.args(["statusline", "agy"])
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("SAAIO_FLOW_ID", &id)
+            .env("SAAIO_PROOF", key(home.path(), &id))
+            .env_remove("CLAUDE_CONFIG_DIR");
+        feed(cmd, payload.to_string())
+    };
+
+    let first = run_agy(&startup);
+    assert!(first.status.success());
+    assert_eq!(stdout(&first), "agy-user\n");
+    assert!(!home.path().join(format!("flows/{id}.context")).exists());
+
+    let second = run_agy(&reply);
+    assert!(second.status.success());
+    assert_eq!(stdout(&second), "agy-user\n");
+    let raw = fs::read_to_string(home.path().join(format!("flows/{id}.context"))).unwrap();
+    assert!(!raw.contains("secret@example.com"), "{raw}");
+    assert!(!server_log(home.path()).contains("secret@example.com"));
+    let stored: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(stored["percent"], 37);
+    assert_eq!(stored["tokens"], 42_000);
+    assert_eq!(stored["exact"], true);
+
+    // Disabled user status line prints nothing but still records.
+    let disabled = json!({
+        "statusLine": { "type": "command", "command": "echo should-not-run", "enabled": false }
+    });
+    fs::write(
+        home.path().join(".gemini/antigravity-cli/settings.json"),
+        disabled.to_string(),
+    )
+    .unwrap();
+    let mut updated = reply;
+    updated["context_window"]["used_percentage"] = json!(55);
+    let third = run_agy(&updated);
+    assert!(third.status.success());
+    assert_eq!(stdout(&third), "");
+    let stored: Value =
+        serde_json::from_str(&fs::read_to_string(home.path().join(format!("flows/{id}.context"))).unwrap())
+            .unwrap();
+    assert_eq!(stored["percent"], 55);
+}
+
+#[test]
+fn an_unknown_statusline_adapter_is_silent_and_logged() {
+    let home = TempDir::new().unwrap();
+    let mut cmd = saaio_command(home.path());
+    cmd.args(["statusline", "pi"]).current_dir(home.path());
+
+    let output = feed(cmd, input());
+
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), "");
+    assert!(server_log(home.path()).contains("no status line adapter named pi"));
+}
