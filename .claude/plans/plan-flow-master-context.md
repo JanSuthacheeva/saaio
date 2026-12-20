@@ -201,13 +201,14 @@ fn record_master_context(store: &Store, adapter: Adapter, payload: &Value, last_
 
 ## Tasks
 
-- [ ] Add `exact: bool` (`#[serde(default)]`) to `live::Context` (set `false` in `Context::of`) and unit tests for default deserialization
+- [x] Add `exact: bool` (`#[serde(default)]`) to `live::Context` (set `false` in `Context::of`) and unit tests for default deserialization
 - [ ] Add `Store::master_context`, `set_master_context`, and `forget_master_context` using `waits/master.context`, with unit tests
 - [ ] Move `src/adapter/claude_code/status_line.rs` to `src/adapter/status_line.rs` with `entry(exe, adapter)`, agy pre-reply `0%` guard, `exact: true`, `"enabled": false` check, `own` matching optional adapter arg, update `src/fuzzing.rs`, and add unit tests
 - [ ] Wire `statusLine` in `claude_code::master_settings` and replace `agy::trusted_folder` with `agy::settings(exe, trusted)` across `Adapter::{wiring, plain_wiring, wire_master}`, updating adapter tests
 - [ ] Update `saaio statusline` to take optional `adapter` (default `claude-code`), handle `Waiter::Master` and `Waiter::Flow`, and read `<gemini_home>/antigravity-cli/settings.json` for agy; update `saaio hook` (`record_live` and `record_master_context`) to skip transcript writes when stored context is `exact: true`
 - [ ] Bump `PROTOCOL_VERSION` to 10 and add `context: Option<ContextUse>` to `ServerMsg::Master`, forgetting `master.context` in `panes::open_pane` and sending it in `conn::send_master`, updating `proto/tests.rs`, `strategies.rs`, and `server/tests.rs`
 - [ ] Render master context line in `Sidebar::master_rows` and tile on row `0` in `Rail::rows` via `Sidebar::meter(context)` and `Sidebar::tile(context)` without triggering turn highlights/alerts; add unit and golden tests
+- [ ] Change `view::Level` and `ContextUse::level` to three levels (`0..=50` green/`done`, `51..=80` yellow/`waiting`, `81..` red/`blocked`), updating `theme::level_style`, `Sidebar::meter` (percent stands out above 50%), `Sidebar::tile`, tests, golden files (if changed), and `docs/ui.md`
 - [ ] Add CLI E2E tests in `tests/cli/statusline.rs` and `tests/cli/agy_hooks.rs` covering master proof, `agy` status line, `enabled: false`, startup 0%, no email leaked, `exact` precedence, and transcript fallback
 - [ ] Update `CLAUDE.md` (plan list), `CHANGELOG.md` (including `saaio --stop` restart note for protocol 10), `docs/agents.md`, `docs/cli.md`, `docs/files.md`, `docs/ui.md`, and `docs/HANDOVER.md`
 - [ ] Run end-to-end check with a scratch `SAAIO_HOME` and minimal `agy` usage verifying exact context percentage, no email recorded or logged, user settings untouched, and clean `saaio --stop`

@@ -34,6 +34,7 @@ pub fn context(input: &Value, now: u64) -> Option<Context> {
         percent: (percent.round() as u8).min(100),
         tokens: window["total_input_tokens"].as_u64().unwrap_or(0),
         at: now,
+        exact: false,
     })
 }
 
@@ -100,7 +101,8 @@ mod tests {
             Some(Context {
                 percent: 15,
                 tokens: 60_970,
-                at: 9
+                at: 9,
+                exact: false,
             })
         );
     }

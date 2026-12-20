@@ -91,7 +91,8 @@ mod tests {
             Some(Context {
                 percent: 4,
                 tokens: 2_376 + 9_963,
-                at: 9
+                at: 9,
+                exact: false,
             })
         );
     }
