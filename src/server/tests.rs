@@ -284,14 +284,21 @@ fn shows_a_synchronized_update_its_program_never_ends_past_its_timeout() {
 }
 
 #[test]
-fn tells_the_ui_where_the_masters_turn_stands_from_its_start() {
+fn tells_the_ui_where_the_masters_turn_and_context_stand_from_its_start() {
     let dir = TempDir::new().unwrap();
     let store = Store::at(dir.path().to_path_buf());
     let old = MasterTurn {
         state: State::Waiting,
         at: 1,
     };
+    let old_context = crate::live::Context {
+        percent: 88,
+        tokens: 176_000,
+        at: 1,
+        exact: true,
+    };
     store.set_master_turn(&old).unwrap();
+    store.set_master_context(&old_context).unwrap();
     let (paths, handle) = start(dir.path());
     let mut ui = connect(
         &paths.socket,
@@ -301,11 +308,11 @@ fn tells_the_ui_where_the_masters_turn_stands_from_its_start() {
     );
 
     let first = loop {
-        if let ServerMsg::Master { turn, .. } = recv(&mut ui) {
-            break turn;
+        if let ServerMsg::Master { turn, context, .. } = recv(&mut ui) {
+            break (turn, context);
         }
     };
-    assert_eq!(first, None, "a master that opens starts without a turn");
+    assert_eq!(first, (None, None), "a master that opens starts fresh");
     let working = MasterTurn {
         state: State::Working,
         at: 2,
@@ -316,6 +323,26 @@ fn tells_the_ui_where_the_masters_turn_stands_from_its_start() {
             return false;
         };
         assert_eq!(turn, Some(working));
+        true
+    });
+    let next_context = crate::live::Context {
+        percent: 15,
+        tokens: 30_000,
+        at: 3,
+        exact: true,
+    };
+    store.set_master_context(&next_context).unwrap();
+    recv_until(&mut ui, "the context never reached the ui", |message| {
+        let ServerMsg::Master { context, .. } = message else {
+            return false;
+        };
+        assert_eq!(
+            context,
+            Some(crate::view::ContextUse {
+                percent: 15,
+                tokens: 30_000,
+            })
+        );
         true
     });
 

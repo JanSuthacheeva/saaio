@@ -348,8 +348,8 @@ impl Server {
         self.flushed_at = Instant::now();
     }
 
-    /// Where the master runs and where its turn stands, when that changed since the attached UI
-    /// last heard it.
+    /// Where the master runs, where its turn stands, and how full its context is, when that
+    /// changed since the attached UI last heard it.
     pub(super) fn send_master(&mut self) {
         let Some(conn) = self.attached else {
             return;
@@ -358,6 +358,13 @@ impl Server {
             cwd: self.record.cwd.display().to_string(),
             branch: crate::workspace::git::current_branch(&self.record.cwd),
             turn: self.store.master_turn(),
+            context: self
+                .store
+                .master_context()
+                .map(|context| crate::view::ContextUse {
+                    percent: context.percent,
+                    tokens: context.tokens,
+                }),
         };
         if self.sent_master.as_ref() == Some(&master) {
             return;

@@ -185,6 +185,10 @@ fn server_messages() -> Vec<ServerMsg> {
                 state: crate::view::State::Waiting,
                 at: 7,
             }),
+            context: Some(ContextUse {
+                percent: 42,
+                tokens: 84_000,
+            }),
         },
         ServerMsg::Clipboard("copied".into()),
     ]

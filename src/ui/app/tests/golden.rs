@@ -47,6 +47,7 @@ fn every_view_looks_as_it_did() {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     });
     golden("master-alone", &render_at(&alone, FLEET));
     alone.on_input(Routed::Command(Command::Board));

@@ -18,7 +18,12 @@ impl App {
         match message {
             ServerMsg::Welcome { .. } | ServerMsg::Closed(_) | ServerMsg::NotOpen(_) => vec![],
             ServerMsg::Clipboard(text) => vec![Effect::Copy(text)],
-            ServerMsg::Master { cwd, branch, turn } => {
+            ServerMsg::Master {
+                cwd,
+                branch,
+                turn,
+                context: _,
+            } => {
                 let effects = self.on_master_turn(turn);
                 let place = self.tilde(&cwd);
                 self.master.cwd = Some(cwd);

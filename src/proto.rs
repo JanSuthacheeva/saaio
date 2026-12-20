@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use crate::binaries::Binary;
 use crate::id::FlowId;
 use crate::text;
-use crate::view::{Board, MasterTurn};
+use crate::view::{Board, ContextUse, MasterTurn};
 
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 pub const MAX_MESSAGE: usize = 8 << 20;
 /// The widest and tallest pane the server makes: past it a terminal's cells cost too much.
 pub const MAX_SIZE: Size = Size {
@@ -196,12 +196,13 @@ pub enum ServerMsg {
     },
     /// CloseFlow found no pane for the flow.
     NotOpen(FlowId),
-    /// Where the master runs (its directory and the branch checked out there), and where its turn
-    /// stands.
+    /// Where the master runs (its directory and the branch checked out there), where its turn
+    /// stands, and how full its context is.
     Master {
         cwd: String,
         branch: Option<String>,
         turn: Option<MasterTurn>,
+        context: Option<ContextUse>,
     },
     /// Text the focused pane's program put on the clipboard (OSC 52).
     Clipboard(String),

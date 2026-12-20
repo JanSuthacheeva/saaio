@@ -246,6 +246,7 @@ fn shows_where_the_master_runs_with_home_as_a_tilde() {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
         turn: None,
+        context: None,
     };
     let mut alone = App::new(FLEET).with_home(Some("/Users/jan".into()));
     alone.on_server(master.clone());
