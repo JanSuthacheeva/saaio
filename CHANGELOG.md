@@ -6,21 +6,13 @@ All notable changes to saaio are listed here. The format follows
 
 ## [Unreleased]
 
-### Added
+## [0.4.0] - 2026-12-20
 
-- The sidebar shows how full each worker's context is, as a line with its percent under the name,
-  colored as it nears the point where the session needs `/compact`; the rail shows it as a tile.
-  The master's row (`0`) shows the same line and tile. It works for Claude Code, Codex and agy.
-  For Claude Code and agy, saaio wraps the session's status line with `saaio statusline` (and
-  `saaio statusline agy` for agy) per session without changing your saved settings, and still runs
-  and shows your own ([ui.md](docs/ui.md#context-use), [agents.md](docs/agents.md#status-line)).
-- agy sessions report agy's exact `context_window.used_percentage` (aligned with its
-  auto-compaction ceiling) through `saaio statusline agy`, keeping the 256,000-token transcript
-  count as the fallback; account fields such as `email` are never recorded or logged.
-- The sidebar names the tool call a worker runs now, such as `running cargo test` or
-  `editing src/export.rs`, and the time it has worked in its current phase.
-- `saaio status` lists each flow's `context`, and `saaio status <flow>` its `doing` and `context`;
-  `--json` carries them as `call` and `context` ([json.md](docs/json.md#a-flow)).
+A minor release: `saaio status --json` is version 5, which can break a program that reads it.
+Updating from 0.3.x: run `saaio update`, then `saaio --stop`, then `saaio`. The UI and the server
+speak a new protocol (version 10), so the server has to start again on the new version.
+
+### Added
 
 - Antigravity CLI (`agy`) as a third harness, experimental: `saaio start --agent agy`, the new-flow
   dialog, plain sessions, and the master with `[master] agent = "agy"`. Its state comes from its
@@ -29,6 +21,20 @@ All notable changes to saaio are listed here. The format follows
   files, so saaio writes a plugin to `~/.gemini/config/plugins/saaio` when it opens an agy session;
   the plugin does nothing in any other session, and saaio never overwrites it once you edited it
   ([agents.md](docs/agents.md#antigravity-cli), [flows.md](docs/flows.md#antigravity-cli)).
+- The sidebar shows how full each session's context is, the master's (`0`) included, as a line
+  with its percent under the name; the rail shows it as a tile. It is colored as the session nears
+  the point where it needs `/compact`, as common status lines are: green (`done`) up to 50%, yellow
+  (`waiting`) above 50% to 80%, and red (`blocked`) above 80%, the percent standing out above 50%.
+  It works for Claude Code, Codex and agy. For Claude Code and agy, saaio wraps the session's
+  status line with `saaio statusline` (`saaio statusline agy` for agy) per session without
+  changing your saved settings, and still runs and shows your own; agy's percentage is its exact
+  `context_window.used_percentage`, the one its auto-compaction uses, with the 256,000-token
+  transcript count as the fallback, and account fields such as `email` are never recorded or
+  logged ([ui.md](docs/ui.md#context-use), [agents.md](docs/agents.md#status-line)).
+- The sidebar names the tool call a worker runs now, such as `running cargo test` or
+  `editing src/export.rs`, and the time it has worked in its current phase.
+- `saaio status` lists each flow's `context`, and `saaio status <flow>` its `doing` and `context`;
+  `--json` carries them as `call` and `context` ([json.md](docs/json.md#a-flow)).
 - `saaio setup [<flow>]` runs a flow's `.saaio/teardown`, then its `.saaio/setup` again, with its
   slot and worktree, without removing it; `C-space s` and the board's `s` do it in the UI, after
   `y`. A worker can run it for its own flow once it fixed the cause
@@ -39,26 +45,21 @@ All notable changes to saaio are listed here. The format follows
 
 ### Changed
 
-- The context line and rail tile use three colors matching common status lines: green (`done`) up to
-  50%, yellow (`waiting`) above 50% to 80%, and red (`blocked`) above 80%; the percent stands out
-  above 50% ([ui.md](docs/ui.md#context-use)).
-- The UI–server protocol is version 10 (the master message now carries context use). After
-  upgrading, restart the running server with `saaio --stop`, then `saaio`, so the UI and server
-  match.
+- `saaio status --json` is version 5: each flow gains `call`, `context` and `setup`. The status
+  list has a `context` column after `tasks`.
 - A sidebar row shows the time worked in the current phase where the plan's task count was; the
   count stays on the board and in `saaio status`.
-- `saaio status --json` is version 5: each flow gains `call` and `context`. The status list has a
-  `context` column after `tasks`.
 - A failed setup stays in `saaio status`, the sidebar and the board until a setup run passes,
-  instead of going away with the worker's first prompt, and `saaio status --json` gives each flow
-  `setup` ([json.md](docs/json.md#setup)). The worker and the master are told, with the path of the
-  whole output.
+  instead of going away with the worker's first prompt ([json.md](docs/json.md#setup)). The worker
+  and the master are told, with the path of the whole output.
 - A failed script's reason is the last line it printed on stdout or stderr, no longer stderr first.
 - A worker held by a dialog at its start waits with `... holds this worker`, no longer `... holds
   the first turn`, which was wrong for a resumed worker.
 
 ### Fixed
 
+- The UI's question whether to trust a repository is titled `trust`, and any other key `starts
+  nothing`; it read `clean up` and `keeps the flow`.
 - A worker that asks a question and then lists the options to pick from is `waiting`, not done
   or idle with the last option as its note.
 - A tab a session prints, as Antigravity CLI and `make` do, no longer reaches your terminal as a
@@ -72,9 +73,10 @@ All notable changes to saaio are listed here. The format follows
   a stacked worker whose base merged targets its new base, and the master reads your latest
   `master.md`. Before, Claude Code kept the instructions of the session's first launch. Needs
   Claude Code 2.1.257 or later ([agents.md](docs/agents.md#claude-code)).
-- A Codex 0.174 worker held by one of Codex's startup dialogs, the folder trust dialog, the hooks
-  review or the update prompt, turns `waiting` at once with the dialog's name, such as `the hooks
-  review holds this worker`, instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
+- A Codex worker held by a dialog before its first turn turns `waiting` at once instead of after
+  30 seconds; this needs Codex 0.172 or later. With Codex 0.174 it names one of Codex's startup
+  dialogs, the folder trust dialog, the hooks review or the update prompt, such as `the hooks
+  review holds this worker` ([flows.md](docs/flows.md#codex)).
 - On macOS, `server.log` could stop rotating once it passed 1 MiB, every line going to
   `server.log.1` instead. It is now copied to `server.log.1` and emptied in place, never moved.
 - Quitting saaio with the prefix, `Q`, then `y`, `k` or `e` could leave the server and every
@@ -103,8 +105,7 @@ All notable changes to saaio are listed here. The format follows
   `blocked` with Codex's error instead of staying `working`, and saaio types the master's news
   into it again; this needs Codex 0.172 or later. A Claude Code worker or master whose turn fails
   on an API error is blocked too, with the error's type and message, so a rate limit, which
-  passes, reads apart from a broken sign-in. A dialog before a Codex worker's first turn makes it
-  `waiting` at once instead of after 30 seconds ([flows.md](docs/flows.md#codex)).
+  passes, reads apart from a broken sign-in ([flows.md](docs/flows.md#codex)).
 - A Claude Code worker stuck before its first turn, on an unknown first command, the
   folder-trust question or a login, turns `waiting` with what its pane shows and wakes the master,
   instead of showing `working` forever: at once for the trust question, else 30 seconds after
@@ -365,7 +366,8 @@ well tested.
   and installs it to `~/.local/bin`.
 - The store and everything saaio writes in it readable only by you.
 
-[Unreleased]: https://github.com/JanSuthacheeva/saaio/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/JanSuthacheeva/saaio/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JanSuthacheeva/saaio/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/JanSuthacheeva/saaio/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/JanSuthacheeva/saaio/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/JanSuthacheeva/saaio/compare/v0.2.0...v0.2.1
