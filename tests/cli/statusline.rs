@@ -271,9 +271,10 @@ fn keeps_the_masters_context_use_with_its_proof_and_ignores_a_wrong_one() {
     let output = feed(master, input());
 
     assert!(output.status.success());
-    let stored: Value =
-        serde_json::from_str(&fs::read_to_string(home.path().join("waits/master.context")).unwrap())
-            .unwrap();
+    let stored: Value = serde_json::from_str(
+        &fs::read_to_string(home.path().join("waits/master.context")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(stored["percent"], 15);
     assert_eq!(stored["tokens"], 60_970);
     assert_eq!(stored["exact"], true);
@@ -351,9 +352,10 @@ fn agy_statusline_records_exact_percent_runs_users_line_and_never_keeps_email() 
     let third = run_agy(&updated);
     assert!(third.status.success());
     assert_eq!(stdout(&third), "");
-    let stored: Value =
-        serde_json::from_str(&fs::read_to_string(home.path().join(format!("flows/{id}.context"))).unwrap())
-            .unwrap();
+    let stored: Value = serde_json::from_str(
+        &fs::read_to_string(home.path().join(format!("flows/{id}.context"))).unwrap(),
+    )
+    .unwrap();
     assert_eq!(stored["percent"], 55);
 }
 

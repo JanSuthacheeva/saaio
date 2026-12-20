@@ -408,7 +408,11 @@ mod tests {
 
         let mut want_fresh = vec!["agy".to_string()];
         want_fresh.extend(settings.clone());
-        want_fresh.extend(["-i=".to_string(), "-i".to_string(), MASTER_OPENING.to_string()]);
+        want_fresh.extend([
+            "-i=".to_string(),
+            "-i".to_string(),
+            MASTER_OPENING.to_string(),
+        ]);
         let mut want_resumed = vec!["agy".to_string()];
         want_resumed.extend(settings);
         want_resumed.extend(["--conversation".to_string(), SESSION.to_string()]);

@@ -690,8 +690,15 @@ flow/shop-216 and rebase on it. Push flow/shop-216 first if the remote lacks it.
 
         let mut fresh = vec!["agy".to_string()];
         fresh.extend(settings.clone());
-        fresh.extend(["-i=".to_string(), "-i".to_string(), MASTER_OPENING.to_string()]);
-        assert_eq!(Adapter::Agy.wire_master(argv(), exe, "md", true, None), fresh);
+        fresh.extend([
+            "-i=".to_string(),
+            "-i".to_string(),
+            MASTER_OPENING.to_string(),
+        ]);
+        assert_eq!(
+            Adapter::Agy.wire_master(argv(), exe, "md", true, None),
+            fresh
+        );
 
         let mut resumed = vec!["agy".to_string()];
         resumed.extend(settings);

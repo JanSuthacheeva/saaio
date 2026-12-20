@@ -43,7 +43,8 @@ impl Rail<'_> {
             plain(Line::styled("─".repeat(width), theme.ui.rule)),
             Row {
                 line: {
-                    let mut spans = vec![Span::styled(" 0 ", digit(master)), sidebar.master_glyph()];
+                    let mut spans =
+                        vec![Span::styled(" 0 ", digit(master)), sidebar.master_glyph()];
                     if let Some(context) = sidebar.master_context {
                         spans.extend([Span::raw(" "), sidebar.tile(context)]);
                     }
