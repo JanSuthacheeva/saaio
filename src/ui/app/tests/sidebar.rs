@@ -656,20 +656,29 @@ fn a_woken_turn_that_ends_idle_again_shows_the_dot_again() {
 #[test]
 fn a_masters_context_update_does_not_light_its_row_or_mark_it_unseen() {
     let mut app = with_fleet();
+    app.on_server(master_at(State::Idle, 2));
     app.on_input(Routed::Command(Command::Focus(1)));
+    assert_eq!(app.master_state(), None);
+    let context = crate::view::ContextUse {
+        percent: 62,
+        tokens: 124_000,
+    };
+
     let effects = app.on_server(ServerMsg::Master {
         cwd: "/Users/jan/projects/shop".into(),
         branch: Some("main".into()),
-        turn: None,
-        context: Some(crate::view::ContextUse {
-            percent: 62,
-            tokens: 124_000,
+        turn: Some(MasterTurn {
+            state: State::Idle,
+            at: 2,
         }),
+        context: Some(context),
     });
 
     assert!(effects.is_empty());
     assert!(!app.changed.contains_key(&PaneKey::Master));
+    assert!(!app.master.unseen);
     assert_eq!(app.master_state(), None);
+    assert_eq!(app.master.context, Some(context));
 }
 
 #[test]
