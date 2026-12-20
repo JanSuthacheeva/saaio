@@ -6,11 +6,11 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                                                                                                             │     migration needs a default value f…
                                                                                                             │
                                                                                                             │ 2 ● shop-230            fix claude 31m
-                                                                                                            │     ●───○───○───○ plan
+                                                                                                            │     ●───○───○───○ plan 31m
                                                                                                             │     Which approach: a channel column …
                                                                                                             │
                           ╭─ not open ────────────────────────────────────────────╮                         │ READY 1
@@ -20,7 +20,7 @@
                           ├───────────────────────────────────────────────────────┤                         │
                           │  C-space r resumes it   C-space 0 back to the master  │                         │ RUNNING 1
                           ╰───────────────────────────────────────────────────────╯                         │ 4 ◓ export-csv               claude 1h
-                                                                                                            │     ●───●───●───○ review           6/6
+                                                                                                            │     ●───●───●───○ review 1h
                                                                                                             │     agent: review changes
                                                                                                             │
                                                                                                             │ DONE 2

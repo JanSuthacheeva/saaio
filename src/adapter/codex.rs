@@ -1,5 +1,7 @@
 //! Codex's `-c hooks.*` arguments and folder trust, its hook events -> flow events (pure)
 
+pub mod live;
+
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;

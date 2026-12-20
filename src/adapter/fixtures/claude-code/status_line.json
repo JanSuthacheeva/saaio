@@ -1,0 +1,71 @@
+{
+ "session_id": "c1a0de00-0000-4000-8000-000000000001",
+ "transcript_path": "/Users/jan/.claude/projects/-repo/c1a0de00-0000-4000-8000-000000000001.jsonl",
+ "cwd": "/repo",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "prompt_id": "683097ba-63e3-4ac6-9137-0181d6f145ed",
+ "effort": {
+  "level": "medium"
+ },
+ "session_name": "Single word reply",
+ "model": {
+  "id": "claude-haiku-5-5",
+  "display_name": "Haiku 5.5"
+ },
+ "workspace": {
+  "current_dir": "/repo",
+  "project_dir": "/repo",
+  "added_dirs": [],
+  "git_worktree": "repo",
+  "repo": {
+   "host": "github.com",
+   "owner": "jan",
+   "name": "shop"
+  }
+ },
+ "version": "2.1.348",
+ "output_style": {
+  "name": "default"
+ },
+ "cost": {
+  "total_cost_usd": 0.012323,
+  "total_duration_ms": 12408,
+  "total_api_duration_ms": 1368,
+  "total_lines_added": 0,
+  "total_lines_removed": 0
+ },
+ "context_window": {
+  "total_input_tokens": 60970,
+  "total_output_tokens": 4,
+  "context_window_size": 1000000,
+  "current_usage": {
+   "input_tokens": 2,
+   "output_tokens": 4,
+   "cache_creation_input_tokens": 60968,
+   "cache_read_input_tokens": 0
+  },
+  "used_percentage": 15,
+  "remaining_percentage": 85
+ },
+ "exceeds_200k_tokens": false,
+ "prompt_cache": {
+  "warm": true,
+  "caching_observed": true,
+  "ttl": "1h",
+  "expires_at": 1797386461,
+  "requests": 1,
+  "misses": 0,
+  "expected_rebuilds": 0,
+  "hit_ratio": 0,
+  "cache_write_tokens": 60968,
+  "miss_recache_tokens": 0,
+  "last_miss_at": null,
+  "last_miss_cause": null,
+  "miss_causes": {},
+  "recache_tokens_if_cold": 60970
+ },
+ "fast_mode": false,
+ "thinking": {
+  "enabled": true
+ }
+}

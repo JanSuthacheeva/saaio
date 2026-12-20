@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 
 use commands::{
     bug_report, clear, completions, home, hook, new, remove, report, send, server, setup, start,
-    status, stop, trust, turn, ui, update, wait,
+    status, statusline, stop, trust, turn, ui, update, wait,
 };
 use context::Context;
 use output::{Document, Failure};
@@ -84,6 +84,9 @@ enum Command {
     /// What a hook starts once its flow took the project's turn: keeps it while the run lasts
     #[command(hide = true)]
     Turn(turn::Args),
+    /// What Claude Code runs as a worker's status line: keeps its context use, prints the user's own
+    #[command(hide = true)]
+    Statusline(statusline::Args),
 }
 
 /// Runs the command `cli` names: what to print, or the failure to print instead.
@@ -114,6 +117,7 @@ pub fn run(cli: Cli, env: &Env, clock: fn() -> u64) -> Result<Document, Failure>
         Some(Command::Server) => server::run(&ctx),
         Some(Command::Hook(args)) => Ok(hook::run(&args, &ctx)),
         Some(Command::Turn(args)) => Ok(turn::run(&args, &ctx)),
+        Some(Command::Statusline(args)) => Ok(statusline::run(&args, &ctx)),
     }
 }
 

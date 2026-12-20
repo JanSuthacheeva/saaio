@@ -1,7 +1,7 @@
 //! Commands run with a deadline, their output read even past a process they left behind
 
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -38,16 +38,44 @@ pub fn output(argv: &[String], limit: Duration) -> Result<String> {
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
+/// Runs a shell line in `dir` with `input` on its stdin and `mark` set to 1 in its environment,
+/// in a process group of its own; its stdout, or an error with the last line it printed. Past
+/// `limit` the whole group is killed and it fails. A line that reads none of its input still ends.
+pub fn output_with_input(
+    line: &str,
+    dir: &Path,
+    mark: &str,
+    input: &[u8],
+    limit: Duration,
+) -> Result<String> {
+    let mut command = Command::new("sh");
+    command.args(["-c", line]).current_dir(dir).env(mark, "1");
+    let stdout = finish(command, line, Some(input.to_vec()), limit)?;
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
+}
+
 /// Runs `command` with no stdin in a process group of its own; its stdout, or an error with the
 /// last line it printed. Past `limit` the whole group is killed, with what the command started,
 /// and it fails.
-pub(super) fn finish_within(
+pub(super) fn finish_within(command: Command, program: &str, limit: Duration) -> Result<Vec<u8>> {
+    finish(command, program, None, limit)
+}
+
+/// `finish_within`, with `input` on the command's stdin when there is some, written on a thread
+/// of its own so a command that never reads it is not waited for.
+fn finish(
     mut command: Command,
     program: &str,
+    input: Option<Vec<u8>>,
     limit: Duration,
 ) -> Result<Vec<u8>> {
+    let stdin = if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
@@ -66,6 +94,16 @@ pub(super) fn finish_within(
             return Err(error).with_context(|| format!("could not read what {program} prints"));
         }
     };
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A command that ended without reading it all closes the pipe: nothing to report.
+        let fed = threads::spawn(format!("{program} stdin"), move || {
+            let _ = stdin.write_all(&input);
+        });
+        if let Err(error) = fed {
+            kill(&mut child);
+            return Err(error).with_context(|| format!("could not write what {program} reads"));
+        }
+    }
     let status = wait_within(&mut child, limit)?;
     let read_until = Instant::now() + READ_GRACE;
     let stdout = stdout.collect(read_until);
@@ -265,6 +303,66 @@ mod tests {
         assert_eq!(
             format!("{:#}", output(&failing, LIMIT).unwrap_err()),
             "gone"
+        );
+    }
+
+    #[test]
+    fn hands_a_shell_line_its_input_and_returns_what_it_prints() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("here"), "").unwrap();
+        let limit = Duration::from_secs(30);
+
+        let printed = output_with_input(
+            "ls; echo \"$MARK\"; tr a-z A-Z",
+            dir.path(),
+            "MARK",
+            b"context",
+            limit,
+        );
+
+        assert_eq!(printed.unwrap(), "here\n1\nCONTEXT");
+    }
+
+    #[test]
+    fn a_shell_line_that_reads_no_input_still_ends() {
+        let dir = TempDir::new().unwrap();
+        let input = vec![b'x'; 4 << 20];
+
+        let printed = output_with_input(
+            "echo done",
+            dir.path(),
+            "MARK",
+            &input,
+            Duration::from_secs(30),
+        );
+
+        assert_eq!(printed.unwrap(), "done\n");
+    }
+
+    #[test]
+    fn a_shell_line_that_fails_or_takes_too_long_is_an_error() {
+        let dir = TempDir::new().unwrap();
+
+        let failed = output_with_input(
+            "echo no >&2; exit 3",
+            dir.path(),
+            "MARK",
+            b"",
+            Duration::from_secs(30),
+        );
+        let slow = output_with_input(
+            "cat; sleep 30",
+            dir.path(),
+            "MARK",
+            b"x",
+            Duration::from_millis(200),
+        );
+
+        assert_eq!(failed.unwrap_err().to_string(), "no");
+        assert!(
+            slow.unwrap_err()
+                .to_string()
+                .starts_with("no answer within")
         );
     }
 

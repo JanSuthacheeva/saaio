@@ -48,6 +48,7 @@ fn env() -> Env {
         flow_id: env::var("SAAIO_FLOW_ID").ok(),
         saaio_master: env::var("SAAIO_MASTER").is_ok_and(|value| value == "1"),
         saaio_proof: env::var("SAAIO_PROOF").ok(),
+        saaio_statusline: env::var("SAAIO_STATUSLINE").is_ok_and(|value| value == "1"),
         path: env::var_os("PATH"),
         home: path("HOME"),
         xdg_state_home: path("XDG_STATE_HOME"),

@@ -535,8 +535,10 @@ fn wires_every_event_to_flow_hook_claude_code() {
         assert_eq!(handler["command"], "/bin/saaio", "{event}");
         assert_eq!(handler["args"], json!(["hook", "claude-code"]), "{event}");
     }
-    assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-    assert_eq!(EVENTS.len(), 10);
+    for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+        assert_eq!(settings["hooks"][event][0]["matcher"], "*", "{event}");
+    }
+    assert_eq!(EVENTS.len(), 11);
     for event in ["Stop", "StopFailure", "Interrupt"] {
         assert_eq!(settings["hooks"][event][0].get("matcher"), None, "{event}");
     }
@@ -663,4 +665,15 @@ fn turns_the_system_prompt_record_off_on_resume_where_it_can() {
         resume_args(None).is_empty(),
         "a version saaio could not read"
     );
+}
+
+#[test]
+fn a_worker_and_a_plain_session_get_saaios_status_line_and_the_master_keeps_its_own() {
+    let exe = Path::new("/bin/saaio");
+    let parsed = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let line = json!({ "type": "command", "command": "'/bin/saaio' statusline" });
+
+    assert_eq!(parsed(settings(exe))["statusLine"], line);
+    assert_eq!(parsed(plain_settings(exe))["statusLine"], line);
+    assert_eq!(parsed(master_settings(exe)).get("statusLine"), None);
 }

@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::adapter::claude_code::status_line;
 use crate::adapter::{Adapter, LineReader, Output, Reply};
 use crate::event::{EVENT_VERSION, Event};
 use crate::fold;
@@ -60,8 +61,8 @@ pub fn claude_code_hook(text: &str) {
     hook(Adapter::ClaudeCode, text, &|_, _| None);
 }
 
-/// Any text as a Codex hook payload, for either approver: a rollout that says nothing, and one
-/// whose turn routes approvals to the reviewer.
+/// Any text as a Codex hook payload, for either approver: a rollout that says nothing, one whose
+/// turn routes approvals to the reviewer, and one whose every line is that text.
 ///
 /// # Panics
 ///
@@ -79,6 +80,28 @@ pub fn codex_hook(text: &str) {
     hook(Adapter::Codex, text, &|_, matches| {
         matches(&reviewed).then(|| reviewed.clone())
     });
+    hook(Adapter::Codex, text, &|_, _| Some(text.to_string()));
+}
+
+/// Any text as the input Claude Code hands its status line, and as a settings file that may name
+/// the user's own: a context use is a percentage, and a status line command is not blank.
+///
+/// # Panics
+///
+/// When the reader panics, a context use is past 100 percent, or a command is blank.
+pub fn status_line(text: &str) {
+    let Ok(input) = serde_json::from_str::<Value>(text) else {
+        return;
+    };
+    if let Some(context) = status_line::context(&input, 0) {
+        assert!(context.percent <= 100, "{context:?}");
+    }
+    let _ = status_line::project_dir(&input);
+    if let Some(command) =
+        status_line::users(std::slice::from_ref(&input), std::path::Path::new("saaio"))
+    {
+        assert!(!command.trim().is_empty(), "{command:?}");
+    }
 }
 
 /// Any text as an agy hook payload, with a transcript that answers every read with nothing and
@@ -129,6 +152,10 @@ fn hook(adapter: Adapter, text: &str, last_line: &LineReader) {
     adapter.command(&payload);
     adapter.asks(&payload);
     adapter.takes_instructions(&payload);
+    adapter.call(&payload);
+    if let Some(context) = adapter.context(&payload, last_line, 0) {
+        assert!(context.percent <= 100, "{context:?}");
+    }
     for kind in adapter.translate(&payload, &Workflow::builtin(), last_line) {
         log_line(&Event::new(0, kind).to_line());
     }

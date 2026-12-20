@@ -58,6 +58,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "status_line"
+path = "fuzz_targets/status_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "program_status"
 path = "fuzz_targets/program_status.rs"
 test = false

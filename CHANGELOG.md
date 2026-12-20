@@ -8,6 +8,16 @@ All notable changes to saaio are listed here. The format follows
 
 ### Added
 
+- The sidebar shows how full each worker's context is, as a line with its percent under the name,
+  colored as it nears the point where the session needs `/compact`; the rail shows it as a tile.
+  It works for Claude Code, Codex and agy. For Claude Code, saaio sets the worker's status line to
+  `saaio statusline`, which still runs and shows your own
+  ([ui.md](docs/ui.md#context-use), [agents.md](docs/agents.md#status-line)).
+- The sidebar names the tool call a worker runs now, such as `running cargo test` or
+  `editing src/export.rs`, and the time it has worked in its current phase.
+- `saaio status` lists each flow's `context`, and `saaio status <flow>` its `doing` and `context`;
+  `--json` carries them as `call` and `context` ([json.md](docs/json.md#a-flow)).
+
 - Antigravity CLI (`agy`) as a third harness, experimental: `saaio start --agent agy`, the new-flow
   dialog, plain sessions, and the master with `[master] agent = "agy"`. Its state comes from its
   hooks and status reports, permission dialogs and an Esc included, the peek reads its transcript,
@@ -25,6 +35,10 @@ All notable changes to saaio are listed here. The format follows
 
 ### Changed
 
+- A sidebar row shows the time worked in the current phase where the plan's task count was; the
+  count stays on the board and in `saaio status`.
+- `saaio status --json` is version 5: each flow gains `call` and `context`. The status list has a
+  `context` column after `tasks`.
 - A failed setup stays in `saaio status`, the sidebar and the board until a setup run passes,
   instead of going away with the worker's first prompt, and `saaio status --json` gives each flow
   `setup` ([json.md](docs/json.md#setup)). The worker and the master are told, with the path of the

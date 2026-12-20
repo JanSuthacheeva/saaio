@@ -16,7 +16,7 @@ pub(crate) fn home(board: &Board, bin: &str, warnings: &[String]) -> Document {
     board_list(board, Some(bin), warnings, false)
 }
 
-/// count, needs_you, flows[n]{name,kind,state,phase,tasks,age,services,turn}, blockers[n]{name,blocker}, warnings, help;
+/// count, needs_you, flows[n]{name,kind,state,phase,tasks,context,age,services,turn}, blockers[n]{name,blocker}, warnings, help;
 /// "flows: none tracked" when empty.
 pub(crate) fn list(board: &Board, warnings: &[String], full: bool) -> Document {
     board_list(board, None, warnings, full)
@@ -54,6 +54,7 @@ struct FlowRow<'a> {
     state: &'static str,
     phase: &'a str,
     tasks: String,
+    context: String,
     age: String,
     services: &'static str,
     turn: &'static str,
@@ -82,6 +83,7 @@ fn board_list(board: &Board, bin: Option<&str>, warnings: &[String], full: bool)
                         .tasks
                         .map(|tasks| tasks.to_string())
                         .unwrap_or_default(),
+                    context: context(flow),
                     age: short_duration(board.now.saturating_sub(flow.changed_at)),
                     services: services(flow),
                     turn: turn(flow),
@@ -136,6 +138,13 @@ fn blockers(flow: &FlowView, full: bool) -> Vec<String> {
     rows
 }
 
+/// How full the flow's context is, for the list: "41%"; empty until its harness said.
+fn context(flow: &FlowView) -> String {
+    flow.context
+        .map(|context| format!("{}%", context.percent))
+        .unwrap_or_default()
+}
+
 /// Where a flow's services stand: empty while they run or were never paused, else paused,
 /// pausing, resuming, pause-failed or resume-failed.
 fn services(flow: &FlowView) -> &'static str {
@@ -177,6 +186,7 @@ pub(crate) fn all(projects: &Projects, warnings: &[String], full: bool) -> Docum
         state: &'static str,
         phase: &'a str,
         tasks: String,
+        context: String,
         age: String,
         services: &'static str,
         turn: &'static str,
@@ -211,6 +221,7 @@ pub(crate) fn all(projects: &Projects, warnings: &[String], full: bool) -> Docum
                 .tasks
                 .map(|tasks| tasks.to_string())
                 .unwrap_or_default(),
+            context: context(flow),
             age: short_duration(projects.now.saturating_sub(flow.changed_at)),
             services: services(flow),
             turn: turn(flow),
@@ -293,7 +304,11 @@ pub(crate) fn detail(
         #[serde(skip_serializing_if = "Option::is_none")]
         delegate: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        doing: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         tasks: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        context: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         review: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -405,7 +420,11 @@ pub(crate) fn detail(
             })
             .collect(),
         delegate: flow.delegate.as_deref().map(cut),
+        doing: flow.call.as_deref().map(cut),
         tasks: flow.tasks.map(|tasks| tasks.to_string()),
+        context: flow
+            .context
+            .map(|context| format!("{}% ({} tokens)", context.percent, context.tokens)),
         review: flow.review.map(|review| review.to_string()),
         merge_request: flow.merge_request.clone(),
         merged: flow.merged,
@@ -487,7 +506,12 @@ mod tests {
 
     #[test]
     fn home_shows_the_binary_the_description_and_the_flows() {
-        let Document::Toon(text) = home(&sample_board(10 * MIN), "~/.cargo/bin/saaio", &[]) else {
+        let mut board = sample_board(10 * MIN);
+        board.flows[1].context = Some(crate::view::ContextUse {
+            percent: 41,
+            tokens: 60_970,
+        });
+        let Document::Toon(text) = home(&board, "~/.cargo/bin/saaio", &[]) else {
             panic!("home is TOON");
         };
 
@@ -498,10 +522,10 @@ mod tests {
                 "description: \"Tracks parallel feature flows: what each is doing, where it is blocked, how far it got\"",
                 "count: 3",
                 "needs_you: 1",
-                "flows[3]{name,kind,state,phase,tasks,age,services,turn}:",
-                "  shop-221,fix,blocked,implement,4/9,7m,\"\",\"\"",
-                "  shop-230,feature,working,plan,\"\",9m,\"\",\"\"",
-                "  export-csv,\"\",done,merge-request,\"\",9m,paused,\"\"",
+                "flows[3]{name,kind,state,phase,tasks,context,age,services,turn}:",
+                "  shop-221,fix,blocked,implement,4/9,\"\",7m,\"\",\"\"",
+                "  shop-230,feature,working,plan,\"\",41%,9m,\"\",\"\"",
+                "  export-csv,\"\",done,merge-request,\"\",\"\",9m,paused,\"\"",
                 "blockers[1]{name,blocker}:",
                 "  shop-221,\"Task 5: migration needs a default value\"",
                 "help[2]: \"Run `saaio status <name>` for one flow's phases, timeline and decisions\",Run `saaio new --name <name> --request <text>` to track a new flow",
@@ -591,7 +615,9 @@ mod tests {
 
         assert!(text.starts_with("count: 4\nneeds_you: 1\n"), "{text}");
         assert!(
-            text.contains("flows[4]{project,name,kind,state,phase,tasks,age,services,turn}:"),
+            text.contains(
+                "flows[4]{project,name,kind,state,phase,tasks,context,age,services,turn}:"
+            ),
             "{text}"
         );
         assert!(text.contains("  api,api-7,\"\",working,"), "{text}");
@@ -605,7 +631,7 @@ mod tests {
         );
         assert!(text.contains("web: cannot read x"), "{text}");
         assert!(
-            text.contains("  shop,export-csv,\"\",done,merge-request,\"\",29m,paused"),
+            text.contains("  shop,export-csv,\"\",done,merge-request,\"\",\"\",29m,paused"),
             "{text}"
         );
     }
@@ -765,7 +791,7 @@ mod tests {
 
         let listed = list(&board, &[], false).text().to_string();
         assert!(
-            listed.contains("{name,kind,state,phase,tasks,age,services,turn}"),
+            listed.contains("{name,kind,state,phase,tasks,context,age,services,turn}"),
             "{listed}"
         );
         assert!(listed.contains(",waiting\n"), "{listed}");

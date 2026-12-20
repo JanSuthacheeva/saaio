@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use super::cut;
+
 /// The merge request a shell command created: when one of its simple commands runs `gh pr create`
 /// or `glab mr create` (`mr new`), the last merge request URL in its output, in its canonical
 /// form. Words that only appear inside a quoted string or as another program's arguments create
@@ -237,11 +239,7 @@ pub fn tool_call(name: &str, input: &Value, cwd: &str) -> String {
     .find_map(|key| input[*key].as_str())
     .and_then(|value| value.lines().next())
     .unwrap_or("");
-    let inside = format!("{}/", cwd.trim_end_matches('/'));
-    let target = match target.strip_prefix(&inside) {
-        Some(relative) if !cwd.is_empty() => relative,
-        _ => target,
-    };
+    let target = inside(target, cwd);
     if target.is_empty() {
         name.to_string()
     } else {
@@ -249,9 +247,103 @@ pub fn tool_call(name: &str, input: &Value, cwd: &str) -> String {
     }
 }
 
+/// The kind of tool a call uses, as a row words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool<'a> {
+    Shell,
+    Edit,
+    Read,
+    Search,
+    Fetch,
+    Agent,
+    /// Any other tool, by its harness's name for it.
+    Other(&'a str),
+}
+
+/// How a running call reads in a row: "running cargo test", "editing src/a.rs", "reading ..",
+/// "searching ..", "fetching ..", "agent: ..", else Name(target) as tool_call writes it; the first
+/// line of `target`, a path inside `cwd` relative to it, cut to REPORT_TEXT_LIMIT. Without a
+/// target the verb alone.
+pub fn doing(tool: Tool, target: &str, cwd: &str) -> String {
+    let target = cut(inside(target.lines().next().unwrap_or("").trim(), cwd));
+    let verb = match tool {
+        Tool::Shell => "running",
+        Tool::Edit => "editing",
+        Tool::Read => "reading",
+        Tool::Search => "searching",
+        Tool::Fetch => "fetching",
+        Tool::Agent if target.is_empty() => return "agent".to_string(),
+        Tool::Agent => return format!("agent: {target}"),
+        Tool::Other(name) if target.is_empty() => return name.to_string(),
+        Tool::Other(name) => return format!("{name}({target})"),
+    };
+    if target.is_empty() {
+        verb.to_string()
+    } else {
+        format!("{verb} {target}")
+    }
+}
+
+/// `target` without the session's folder in front of it.
+fn inside<'a>(target: &'a str, cwd: &str) -> &'a str {
+    let folder = format!("{}/", cwd.trim_end_matches('/'));
+    match target.strip_prefix(&folder) {
+        Some(relative) if !cwd.is_empty() => relative,
+        _ => target,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::REPORT_TEXT_LIMIT;
+
+    #[test]
+    fn words_a_running_call_by_its_kind_of_tool() {
+        let cwd = "/w/shop";
+
+        assert_eq!(
+            doing(Tool::Shell, "cargo test\n--all", cwd),
+            "running cargo test"
+        );
+        assert_eq!(
+            doing(Tool::Edit, "/w/shop/src/a.rs", cwd),
+            "editing src/a.rs"
+        );
+        assert_eq!(doing(Tool::Read, "/etc/hosts", cwd), "reading /etc/hosts");
+        assert_eq!(doing(Tool::Search, "fn main", cwd), "searching fn main");
+        assert_eq!(
+            doing(Tool::Fetch, "https://a.b/c", cwd),
+            "fetching https://a.b/c"
+        );
+        assert_eq!(
+            doing(Tool::Agent, "review the diff", cwd),
+            "agent: review the diff"
+        );
+        assert_eq!(doing(Tool::Other("Skill"), "commit", cwd), "Skill(commit)");
+    }
+
+    #[test]
+    fn cuts_a_long_target_so_a_row_stays_small_in_the_store_and_on_the_wire() {
+        let long = "x".repeat(1 << 20);
+
+        for tool in [Tool::Shell, Tool::Agent, Tool::Other("Skill")] {
+            let text = doing(tool, &long, "/w");
+            assert!(text.chars().count() <= REPORT_TEXT_LIMIT + 16, "{tool:?}");
+        }
+    }
+
+    #[test]
+    fn words_a_call_without_a_target_by_its_verb_alone() {
+        assert_eq!(doing(Tool::Edit, "", "/w"), "editing");
+        assert_eq!(doing(Tool::Agent, " \n", "/w"), "agent");
+        assert_eq!(doing(Tool::Other("TodoWrite"), "", "/w"), "TodoWrite");
+        assert_eq!(
+            doing(Tool::Read, "/w/a", ""),
+            "reading /w/a",
+            "no folder known"
+        );
+    }
 
     #[test]
     fn finds_the_merge_request_a_create_command_printed() {

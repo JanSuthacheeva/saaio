@@ -9,7 +9,7 @@ use crate::text::short_duration;
 use crate::ui::fit::{self, clip, clip_place, split};
 use crate::ui::markdown;
 use crate::ui::peek::PeekLine;
-use crate::view::FlowView;
+use crate::view::{FlowView, State, StepStatus};
 
 impl Sidebar<'_> {
     /// The header, its rule, the master and where it runs.
@@ -129,32 +129,31 @@ impl Sidebar<'_> {
             second.push(Span::raw(" "));
         }
         second.push(self.label(flow));
-        let detail = match flow.tasks.filter(|tasks| tasks.total > 0) {
-            // A finished flow says how long it took.
-            _ if flow.is_finished() => format!(
+        if let Some(worked) = phase_time(flow) {
+            second.push(Span::styled(format!(" {worked}"), theme.ui.faint));
+        }
+        // A finished flow says how long it took.
+        let detail = if flow.is_finished() {
+            format!(
                 "took {} ",
                 short_duration(flow.changed_at.saturating_sub(flow.started_at))
-            ),
-            Some(tasks) => format!("{tasks} "),
-            None => String::new(),
+            )
+        } else {
+            String::new()
         };
         let mut second_right = vec![Span::styled(detail, theme.ui.faint)];
         if !age_on_first {
             second_right.push(Span::styled(age, age_style));
         }
 
-        let mut rows = vec![
-            Row {
-                line: split(first, right, width),
-                key: Some(key),
-                mark,
-            },
-            Row {
-                line: split(second, second_right, width),
-                key: Some(key),
-                mark,
-            },
-        ];
+        let row = |line: Line<'static>| Row {
+            line,
+            key: Some(key),
+            mark,
+        };
+        let mut rows = vec![row(split(first, right, width))];
+        rows.extend(self.meter(flow).map(row));
+        rows.push(row(split(second, second_right, width)));
         if let Some((text, style)) = self.note(flow, status) {
             let mut third = lead("    ");
             // Notes stay behind the names; the row you are on reads a step brighter.
@@ -164,11 +163,7 @@ impl Sidebar<'_> {
                 style
             };
             third.push(Span::styled(clip(&text, width - 6), style));
-            rows.push(Row {
-                line: Line::from(third),
-                key: Some(key),
-                mark,
-            });
+            rows.push(row(Line::from(third)));
         }
         rows
     }
@@ -308,4 +303,20 @@ impl Sidebar<'_> {
         ]));
         rows
     }
+}
+
+/// How long the flow worked in the phase its row names: the current step's time. None for a
+/// finished flow, one without a phase, and one whose row says something else than its phase.
+fn phase_time(flow: &FlowView) -> Option<String> {
+    let names_phase = flow.phase.is_some()
+        && flow.turn.is_none()
+        && !flow.is_finished()
+        && flow.state != State::NotResponding;
+    let current = flow
+        .steps
+        .iter()
+        .find(|step| step.status == StepStatus::Current)?;
+    names_phase
+        .then(|| current.duration_ms.map(short_duration))
+        .flatten()
 }

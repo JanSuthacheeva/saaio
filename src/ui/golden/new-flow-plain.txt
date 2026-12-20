@@ -6,16 +6,16 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                                                                                                             │     migration needs a default value f…
                                                                                                             │
                                                                                                             │ 2 ● shop-230            fix claude 31m
-               ╭─ new session ──────────────────────────────────────────────────────────────╮               │     ●───○───○───○ plan
+               ╭─ new session ──────────────────────────────────────────────────────────────╮               │     ●───○───○───○ plan 31m
                │                                                                            │               │     Which approach: a channel column …
                │  folder                                                                    │               │
                │  ╭──────────────────────────────────────────────────────────────────────╮  │               │ RUNNING 1
                │  │ ~/projects/shop                                                      │  │               │ 3 ◓ export-csv               claude 1h
-               │  ╰──────────────────────────────────────────────────────────────────────╯  │               │     ●───●───●───○ review           6/6
+               │  ╰──────────────────────────────────────────────────────────────────────╯  │               │     ●───●───●───○ review 1h
                │                                                                            │               │     agent: review changes
                │▌ mode    ( ) auto   ( ) guided   (•) plain        plain is just the agent  │               │
                │  opens in ~/projects/shop  ·  no worktree, branch or slot                  │               │ DONE 1

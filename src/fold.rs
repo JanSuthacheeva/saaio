@@ -4,11 +4,12 @@ use std::path::Path;
 
 use crate::event::{Event, EventKind, Mode, ServiceStatus};
 use crate::id::FlowId;
+use crate::live::Live;
 use crate::store::FlowLog;
 use crate::text;
 use crate::view::{
-    Board, FlowView, ReviewCount, Services, Session, SetupRun, State, Step, StepStatus, Tasks,
-    TimelineEntry, Tone, TurnWait, VIEW_VERSION, Workspace,
+    Board, ContextUse, FlowView, ReviewCount, Services, Session, SetupRun, State, Step, StepStatus,
+    Tasks, TimelineEntry, Tone, TurnWait, VIEW_VERSION, Workspace,
 };
 use crate::workflow::Phase;
 use crate::workflow::Workflow;
@@ -93,8 +94,27 @@ fn shown(view: &FlowView) -> impl PartialEq + '_ {
 /// Every log that names its flow, folded at `now`.
 pub fn views(logs: &[FlowLog], now: u64) -> Vec<FlowView> {
     logs.iter()
-        .filter_map(|log| fold(log.id, &log.events, log.beat, now))
+        .filter_map(|log| {
+            let view = fold(log.id, &log.events, log.beat, now)?;
+            Some(with_live(view, &log.live))
+        })
         .collect()
+}
+
+/// The view with what its session does now: the call only while it works or delegated and waits
+/// for no turn, the context use until the flow is finished.
+fn with_live(mut view: FlowView, live: &Live) -> FlowView {
+    let runs = matches!(view.state, State::Working | State::Delegated) && view.turn.is_none();
+    if runs {
+        view.call = live.call.as_ref().map(|call| call.text.clone());
+    }
+    if !view.is_finished() {
+        view.context = live.context.map(|context| ContextUse {
+            percent: context.percent,
+            tokens: context.tokens,
+        });
+    }
+    view
 }
 
 /// Sorted: needs you, ready (idle), running, finished; newest change first within each group.
@@ -210,6 +230,8 @@ impl Folding {
             services: None,
             turn: None,
             setup: None,
+            call: None,
+            context: None,
         };
         let phases = match (workflow, phases) {
             (Some(workflow), _) => workflow.phases(),

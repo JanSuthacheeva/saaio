@@ -15,6 +15,7 @@ pub(super) mod server;
 pub(super) mod setup;
 pub(super) mod start;
 pub(super) mod status;
+pub(super) mod statusline;
 pub(super) mod stop;
 pub(super) mod trust;
 pub(super) mod turn;

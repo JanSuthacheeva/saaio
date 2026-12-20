@@ -15,6 +15,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::event::{Event, unix_ms};
 use crate::id::{FlowId, SessionId};
+use crate::live::{Call, Context as ContextUse, Live};
 use crate::private::{self, write_atomic};
 use crate::view::MasterTurn;
 use crate::wake::Seen;
@@ -29,12 +30,13 @@ const MASTER_TURN_FILE: &str = "master.turn";
 const BUSY_TURN: &str = "turn";
 const BUSY_TYPED: &str = "typed";
 
-/// One flow's events and its last heartbeat, as read from disk.
+/// One flow's events, its last heartbeat and what its session does now, as read from disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowLog {
     pub id: FlowId,
     pub events: Vec<Event>,
     pub beat: Option<u64>,
+    pub live: Live,
 }
 
 /// What tells whether a flow's files changed: the log's size and the newest change of log or heartbeat.
@@ -185,14 +187,23 @@ impl Store {
                 .events(id)
                 .and_then(|events| Ok((events, self.last_beat(id)?)))
             {
-                Ok((events, beat)) => logs.push(FlowLog { id, events, beat }),
+                Ok((events, beat)) => logs.push(FlowLog {
+                    id,
+                    events,
+                    beat,
+                    live: Live {
+                        call: self.call(id),
+                        context: self.context(id),
+                    },
+                }),
                 Err(error) => warnings.push(format!("cannot read {id}: {error:#}")),
             }
         }
         (logs, warnings)
     }
 
-    /// Size and modification time of each log and heartbeat file, by flow id.
+    /// Size of each log and the newest change of it, its heartbeat, its call and its context
+    /// use, by flow id.
     pub fn stamps(&self) -> Result<Vec<(FlowId, Stamp)>> {
         let mut stamps = Vec::new();
         for id in self.ids()? {
@@ -208,8 +219,10 @@ impl Store {
                     .with_context(|| format!("could not read when flow {id} changed"))
             };
             let mut modified = changed(&log)?;
-            if let Ok(alive) = fs::metadata(self.alive(id)) {
-                modified = modified.max(changed(&alive)?);
+            for file in [self.alive(id), self.call_file(id), self.context_file(id)] {
+                if let Ok(beside) = fs::metadata(file) {
+                    modified = modified.max(changed(&beside)?);
+                }
             }
             stamps.push((
                 id,
@@ -248,6 +261,47 @@ impl Store {
             }
         };
         Ok(Some(unix_ms(modified)))
+    }
+
+    /// The tool call the flow's session runs; None when none runs or the file does not parse.
+    pub fn call(&self, id: FlowId) -> Option<Call> {
+        serde_json::from_str(&fs::read_to_string(self.call_file(id)).ok()?).ok()
+    }
+
+    pub fn set_call(&self, id: FlowId, call: &Call) -> Result<()> {
+        let text = serde_json::to_string(call).expect("a call serialises");
+        self.write_beside(id, &self.call_file(id), &text)
+    }
+
+    /// Forgets it, as the call ended.
+    pub fn forget_call(&self, id: FlowId) -> Result<()> {
+        let file = self.call_file(id);
+        match fs::remove_file(&file) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                Err(error).with_context(|| format!("could not remove {}", file.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// How full the flow's session's context is; None before its harness said or when the file
+    /// does not parse.
+    pub fn context(&self, id: FlowId) -> Option<ContextUse> {
+        serde_json::from_str(&fs::read_to_string(self.context_file(id)).ok()?).ok()
+    }
+
+    pub fn set_context(&self, id: FlowId, context: &ContextUse) -> Result<()> {
+        let text = serde_json::to_string(context).expect("a context use serialises");
+        self.write_beside(id, &self.context_file(id), &text)
+    }
+
+    /// Replaces a file beside the log of a flow that exists.
+    fn write_beside(&self, id: FlowId, file: &Path, text: &str) -> Result<()> {
+        if !self.log(id).exists() {
+            bail!("no flow {id}");
+        }
+        write_atomic(file, text.as_bytes())
+            .with_context(|| format!("could not write {}", file.display()))
     }
 
     /// Makes `pid` the session's one waiter; an older waiter sees it was replaced.
@@ -373,7 +427,8 @@ impl Store {
             .join(format!("{hook}.log"))
     }
 
-    /// Deletes the log, the heartbeat file, what its waiter kept and hooks/<id>/.
+    /// Deletes the log, the heartbeat, call and context files, what its waiter kept and
+    /// hooks/<id>/.
     pub fn remove(&self, id: FlowId) -> Result<()> {
         match fs::remove_file(self.log(id)) {
             Ok(()) => {}
@@ -383,6 +438,8 @@ impl Store {
         let waits = self.root.join(WAITS_DIR);
         for file in [
             self.alive(id),
+            self.call_file(id),
+            self.context_file(id),
             waits.join(format!("{id}.pid")),
             waits.join(format!("{id}.delivered")),
             waits.join(format!("{id}.typed")),
@@ -434,6 +491,14 @@ impl Store {
 
     fn alive(&self, id: FlowId) -> PathBuf {
         self.root.join("flows").join(format!("{id}.alive"))
+    }
+
+    fn call_file(&self, id: FlowId) -> PathBuf {
+        self.root.join("flows").join(format!("{id}.call"))
+    }
+
+    fn context_file(&self, id: FlowId) -> PathBuf {
+        self.root.join("flows").join(format!("{id}.context"))
     }
 }
 
@@ -612,6 +677,99 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_flows_call_and_context_use_beside_its_log() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let id = store.create(&started()).unwrap();
+        let call = Call {
+            id: "toolu_1".into(),
+            text: "running cargo test".into(),
+            at: 5,
+        };
+        let context = ContextUse::of(41, 100, 6).unwrap();
+        assert_eq!((store.call(id), store.context(id)), (None, None));
+
+        store.set_call(id, &call).unwrap();
+        store.set_context(id, &context).unwrap();
+
+        assert_eq!(store.call(id), Some(call.clone()));
+        assert_eq!(store.context(id), Some(context));
+        let (logs, _) = store.logs();
+        assert_eq!(
+            logs[0].live,
+            Live {
+                call: Some(call),
+                context: Some(context)
+            }
+        );
+
+        store.forget_call(id).unwrap();
+        store.forget_call(id).unwrap();
+        assert_eq!(store.call(id), None);
+
+        fs::write(dir.path().join(format!("flows/{id}.context")), "{\"perc").unwrap();
+        assert_eq!(store.context(id), None, "a file that does not parse");
+    }
+
+    #[test]
+    fn keeps_no_call_or_context_use_for_a_flow_that_does_not_exist() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let id = fixtures::flow_id("gone");
+        fs::create_dir_all(dir.path().join("flows")).unwrap();
+        let call = Call {
+            id: "1".into(),
+            text: "x".into(),
+            at: 0,
+        };
+
+        assert!(store.set_call(id, &call).is_err());
+        assert!(
+            store
+                .set_context(id, &ContextUse::of(1, 2, 0).unwrap())
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(dir.path().join("flows")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_stamp_changes_with_a_call_and_a_context_use() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let id = store.create(&started()).unwrap();
+        let stamp = || store.stamps().unwrap()[0].1;
+        let first = stamp();
+        let later = |file: &str, by: u64| {
+            let file = File::options()
+                .write(true)
+                .open(dir.path().join(format!("flows/{id}.{file}")))
+                .unwrap();
+            file.set_modified(first.modified + std::time::Duration::from_secs(by))
+                .unwrap();
+        };
+
+        store
+            .set_call(
+                id,
+                &Call {
+                    id: "1".into(),
+                    text: "x".into(),
+                    at: 0,
+                },
+            )
+            .unwrap();
+        later("call", 10);
+        let called = stamp();
+        assert!(called.modified > first.modified, "a call");
+
+        store
+            .set_context(id, &ContextUse::of(1, 2, 0).unwrap())
+            .unwrap();
+        later("context", 20);
+        assert!(stamp().modified > called.modified, "a context use");
+    }
+
+    #[test]
     fn keeps_the_masters_session() {
         let dir = TempDir::new().unwrap();
         let store = Store::at(dir.path().to_path_buf());
@@ -666,9 +824,19 @@ mod tests {
         let log = store.hook_log(id, "setup");
         assert_eq!(log, dir.path().join(format!("hooks/{id}/setup.log")));
         private::create_fresh(&log).unwrap();
+        let call = Call {
+            id: "1".into(),
+            text: "x".into(),
+            at: 0,
+        };
+        store.set_call(id, &call).unwrap();
+        store
+            .set_context(id, &ContextUse::of(1, 2, 0).unwrap())
+            .unwrap();
 
         store.remove(id).unwrap();
 
+        assert_eq!(fs::read_dir(dir.path().join("flows")).unwrap().count(), 0);
         assert_eq!(store.ids().unwrap(), Vec::<FlowId>::new());
         assert_eq!(store.last_beat(id).unwrap(), None);
         assert!(!dir.path().join(format!("hooks/{id}")).exists());

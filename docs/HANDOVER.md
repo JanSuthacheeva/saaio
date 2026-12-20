@@ -456,6 +456,38 @@ ancestors and sleeps 170 s (past the 150 s saaio used before):
   call and killed their hooks. With `echo hi` the model expected an instant answer; a test suite
   it expects to be slow, but the duplicates and the give-up are the risk.
 
+## Context use and the running call (built 2026-12-18)
+
+What each harness records about how full a session's context is, checked on Claude Code 2.1.348,
+Codex 0.172 and agy 1.6.0:
+- Claude Code: no hook payload carries tokens. Only the status line's input does:
+  `context_window.used_percentage` (of the size at which it compacts on its own, null until the
+  first reply), `total_input_tokens`, `context_window_size`. A `statusLine` in `--settings`
+  replaces the user's, so a worker's is `saaio statusline`, which keeps the context use and then
+  runs the user's own (the nearest of `.claude/settings.local.json`, `.claude/settings.json` and
+  the Claude home's `settings.json`) with the same input, 5 s at most. The master's is untouched.
+  It runs the user's with `SAAIO_STATUSLINE=1` and does nothing itself when that is set: a user's
+  status line that calls `saaio statusline` would start the next in a process group of its own,
+  which the 5 s limit of the one above never kills, a chain without end (measured: about 450
+  live processes for as long as it was let run).
+- Codex: the rollout's `event_msg` lines of type `token_count` carry
+  `info.last_token_usage.total_tokens` and `info.model_context_window`; `saaio hook` reads the
+  newest at every hook (`transcript_path`). 100% is the whole window: Codex names no compaction
+  point.
+- agy: the transcript's `PLANNER_RESPONSE` lines carry `input_tokens` and `cache_read_tokens`,
+  and nothing names a window. 100% is the constant 256,000 (`agy::live::CHECKPOINT_AT`), the
+  default `max_token_limit` of its checkpointer, read from the binary; a release that moves it
+  makes the percent drift, not break.
+- The running call comes from the tool hooks of all three (`Adapter::call`: PreToolUse begins,
+  PostToolUse ends, by the call's id). Claude Code (2.1.352) runs PostToolUseFailure in place of
+  PostToolUse for a call that failed, such as a Read of a missing file, so that ends a call too;
+  a call its sandbox or a denied permission stopped runs neither, and stays until the next call
+  begins or the turn ends. Codex 0.172 and agy 1.6.0 run PostToolUse for a failed shell command
+  too (checked 2026-12-18 with `ls` of a missing folder: the call was gone before the next began).
+  Both facts are state, not history, so they live beside the log as `flows/<id>.call` and
+  `flows/<id>.context`, replaced whole, and the fold lays them over the view (`fold::views`); a call left by an interrupted turn is forgotten when
+  the turn ends and never shown outside working or delegated.
+
 ## Future improvements
 
 - **Working across repos.** One flow ui already shows every repo's flows and the master can

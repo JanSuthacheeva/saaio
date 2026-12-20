@@ -6,6 +6,7 @@ use ratatui::text::Span;
 use super::Sidebar;
 use crate::proto::PaneStatus;
 use crate::text::merge_request;
+use crate::ui::fit;
 use crate::view::{FlowView, State, StepStatus};
 
 impl Sidebar<'_> {
@@ -88,8 +89,9 @@ impl Sidebar<'_> {
         }
     }
 
-    /// The third row: why the pane is not running, whose run it waits for, what the flow asks,
-    /// that its setup failed, or what it does.
+    /// The row under the steps: why the pane is not running, whose run it waits for, what the flow
+    /// asks, that its setup failed, who it delegated to, the tool call it runs, or what it last
+    /// said.
     pub(super) fn note(
         &self,
         flow: &FlowView,
@@ -117,6 +119,10 @@ impl Sidebar<'_> {
         }
         if let Some(delegate) = &flow.delegate {
             return Some((format!("agent: {delegate}"), theme.ui.faint));
+        }
+        if let Some(call) = &flow.call {
+            let worktree = flow.workspace.as_ref().map(|space| space.path.as_str());
+            return Some((fit::shorten(call, worktree, self.home), theme.ui.faint));
         }
         last_note(flow).map(|note| (note, theme.ui.faint))
     }

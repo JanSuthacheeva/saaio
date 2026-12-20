@@ -18,6 +18,7 @@ pub use answer::turn_end;
 use crate::default_file::DefaultFile;
 use crate::event::EventKind;
 use crate::id::SessionId;
+use crate::live::Context;
 use crate::program_status::{Need, Status};
 use crate::workflow::Workflow;
 
@@ -453,6 +454,26 @@ impl Adapter {
         }
     }
 
+    /// The session's own tool call this payload begins or ends; None for any other payload and
+    /// for a subagent's.
+    pub fn call(self, payload: &Value) -> Option<CallEdge> {
+        match self {
+            Adapter::ClaudeCode => claude_code::live::call(payload),
+            Adapter::Codex => codex::live::call(payload),
+            Adapter::Agy => agy::live::call(payload),
+        }
+    }
+
+    /// The session's context use as its transcript stands at this payload; None for a harness
+    /// that reports it another way (Claude Code's status line) and when nothing is recorded yet.
+    pub fn context(self, payload: &Value, last_line: &LineReader, now: u64) -> Option<Context> {
+        match self {
+            Adapter::ClaudeCode => None,
+            Adapter::Codex => codex::live::context(payload, last_line, now),
+            Adapter::Agy => agy::live::context(payload, last_line, now),
+        }
+    }
+
     /// The flow events one hook payload means; empty for one that means nothing. A permission
     /// request the reviewer answers waits for no one. `last_line` reads the last line that matches
     /// in a file the payload names: what the payload itself lacks.
@@ -476,6 +497,19 @@ impl Adapter {
 pub(crate) fn typed_skill(prompt: &str) -> Option<&str> {
     let first = prompt.split_whitespace().next()?;
     first.strip_prefix('/').filter(|name| !name.is_empty())
+}
+
+/// A tool call's edge, as one hook payload tells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallEdge {
+    /// The call `id` began; `text` is how it reads in a row: "running cargo test".
+    Began {
+        id: String,
+        text: String,
+    },
+    Ended {
+        id: String,
+    },
 }
 
 /// Text cut to REPORT_TEXT_LIMIT chars.

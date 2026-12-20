@@ -6,16 +6,16 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                             ╭─ keys ───────────────────────────────────────────╮                            │     migration needs a default value f…
                             │                                                  │                            │
                             │  C-space then                                    │                            │ 2 ● shop-230            fix claude 31m
-                            │    0-9      jump to a session (0 is the master)  │                            │     ●───○───○───○ plan
+                            │    0-9      jump to a session (0 is the master)  │                            │     ●───○───○───○ plan 31m
                             │    j k      move the peek over the workers       │                            │     Which approach: a channel column …
                             │    enter    jump into the peeked worker          │                            │
                             │    n        start a new flow                     │                            │ RUNNING 1
                             │    o        the board of every session           │                            │ 3 ◓ export-csv               claude 1h
-                            │    b        fold the sidebar to a rail and back  │                            │     ●───●───●───○ review           6/6
+                            │    b        fold the sidebar to a rail and back  │                            │     ●───●───●───○ review 1h
                             │    r        resume a session that ended          │                            │     agent: review changes
                             │    s        set up the worker in view again      │                            │
                             │    [        scroll back through the history      │                            │ DONE 1

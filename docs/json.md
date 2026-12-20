@@ -36,7 +36,7 @@ saaio status shop-217 --json # a board with just that flow
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "now": 1792214602016,
   "count": 2,
   "needsYou": 1,
@@ -86,7 +86,9 @@ saaio status shop-217 --json # a board with just that flow
       "permission": false,
       "services": null,
       "turn": null,
-      "setup": null
+      "setup": null,
+      "call": null,
+      "context": { "percent": 41, "tokens": 82113 }
     },
     {
       "id": "5418e55e-581e-4117-a46c-0824b8e475d9",
@@ -122,7 +124,9 @@ saaio status shop-217 --json # a board with just that flow
       "permission": false,
       "services": null,
       "turn": null,
-      "setup": null
+      "setup": null,
+      "call": null,
+      "context": null
     }
   ]
 }
@@ -132,7 +136,7 @@ The board's own keys:
 
 | Key | Type | Holds |
 | --- | --- | --- |
-| `version` | number | the contract's version, 4 today |
+| `version` | number | the contract's version, 5 today |
 | `now` | number | when the board was made, in Unix milliseconds |
 | `count` | number | how many flows there are |
 | `needsYou` | number | how many are `waiting`, `blocked` or `not-responding` |
@@ -173,6 +177,8 @@ Each entry of `flows` holds everything saaio knows about one flow:
 | `services` | object or null | where the flow's services stand. Null until saaio first pauses them. See [Services](#services). |
 | `turn` | object or null | a heavy command of the flow that waits for another worker's run. Null when none waits. See [Turn](#turn). |
 | `setup` | object or null | the last run of the repo's `.saaio/setup` for the flow. Null when the repository has none. See [Setup](#setup). |
+| `call` | string or null | the tool call the worker runs now, as a few words: `running cargo test`, `editing src/export.rs`. The latest of several at once. Null while none runs, while the flow is not `working` or `delegated`, and while a heavy command waits its turn |
+| `context` | object or null | `{ "percent", "tokens" }`: how full the worker's context is, as its harness last reported it. `percent` is 0 to 100 of the size at which the harness compacts or the model's window ends ([ui.md](ui.md#context-use)), `tokens` what the context holds. Null until the harness reported it and once the flow is finished |
 
 ### States
 
@@ -279,10 +285,10 @@ whatever the flow's `state`:
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "now": 1792214602016,
   "projects": [
-    { "name": "shop", "root": "/Users/jan/.local/state/saaio/projects/shop", "board": { "version": 4, "...": "..." } }
+    { "name": "shop", "root": "/Users/jan/.local/state/saaio/projects/shop", "board": { "version": 5, "...": "..." } }
   ]
 }
 ```

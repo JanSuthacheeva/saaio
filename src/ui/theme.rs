@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 
-use crate::view::{FlowView, State, Tone};
+use crate::view::{FlowView, Level, State, Tone};
 use crate::workflow::MAX_PHASES;
 use crate::workflow::Phase;
 
@@ -105,6 +105,10 @@ pub struct Glyphs {
     pub tool: &'static str,
     pub result: &'static str,
     pub dash: &'static str,
+    /// A filled cell of the sidebar's context line.
+    pub meter: &'static str,
+    /// The rail's mark of how full a context is.
+    pub tile: &'static str,
 }
 
 /// The terminal theme: today's look.
@@ -181,8 +185,21 @@ impl Theme {
                 tool: "⏺",
                 result: "⎿",
                 dash: "─",
+                meter: "━",
+                tile: "■",
             },
             palette,
+        }
+    }
+
+    /// How pressing a context use reads: Low faint, Mid in the done color, High in the waiting
+    /// color, Critical in the blocked color.
+    pub fn level_style(&self, level: Level) -> Style {
+        match level {
+            Level::Low => self.ui.faint,
+            Level::Mid => self.state.done,
+            Level::High => self.state.waiting,
+            Level::Critical => self.state.blocked,
         }
     }
 
@@ -302,6 +319,17 @@ mod tests {
             plain.bg(Color::Indexed(235)).fg(Color::Indexed(252))
         );
         assert_eq!(theme.state.working, plain.fg(Color::Blue));
+    }
+
+    #[test]
+    fn a_context_use_takes_the_color_of_how_pressing_it_is() {
+        let theme = Theme::from_palette(Palette::SAAIO);
+
+        assert_eq!(theme.level_style(Level::Low), theme.ui.faint);
+        assert_eq!(theme.level_style(Level::Mid), theme.state.done);
+        assert_eq!(theme.level_style(Level::High), theme.state.waiting);
+        assert_eq!(theme.level_style(Level::Critical), theme.state.blocked);
+        assert_eq!((theme.glyphs.meter, theme.glyphs.tile), ("━", "■"));
     }
 
     #[test]

@@ -6,16 +6,16 @@
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
                                                                                                             │ 1 ● shop-221                claude 29m
-                                                                                                            │     ●───●───○───○ implement        4/9
+                                                                                                            │     ●───●───○───○ implement 29m
                                                                                                             │     migration needs a default value f…
                                                                                                             │
                                                                                                             │ 2 ● shop-230            fix claude 31m
-                                                                                                            │     ●───○───○───○ plan
+                                                                                                            │     ●───○───○───○ plan 31m
            ╭─ mismatched saaio ──────────────────────────────────────────────────────────────────╮          │     Which approach: a channel column …
            │                                                                                     │          │
            │  These saaio binaries disagree:                                                     │          │ RUNNING 1
            │    this     0.2.0 (abc1234)  ~/.local/bin/saaio                                     │          │ 3 ◓ export-csv               claude 1h
-           │    server   0.1.1 (6ded49e)  ~/.cargo/bin/saaio                                     │          │     ●───●───●───○ review           6/6
+           │    server   0.1.1 (6ded49e)  ~/.cargo/bin/saaio                                     │          │     ●───●───●───○ review 1h
            │                                                                                     │          │     agent: review changes
            │  Its sessions keep the server's saaio until saaio --stop; unfinished flows resume.  │          │
            │                                                                                     │          │ DONE 1
