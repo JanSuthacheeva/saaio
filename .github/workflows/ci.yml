@@ -52,6 +52,13 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      # Releases build Linux on musl (release.yml), whose libc types differ from glibc's.
+      - if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          CC_x86_64_unknown_linux_musl=musl-gcc cargo clippy --target x86_64-unknown-linux-musl --all-targets --all-features --locked -- -D warnings
       # The fuzz targets run on nightly weekly (fuzz.yml); here they only have to build clean.
       - run: cargo clippy --manifest-path .fuzz/Cargo.toml --locked -- -D warnings
 

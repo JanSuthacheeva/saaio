@@ -117,7 +117,7 @@ job of its own, named so branch protection can require it:
 | Check | Runs |
 | --- | --- |
 | `fmt` | `cargo fmt --check` on Linux, for saaio and `.fuzz/` |
-| `clippy (linux)`, `clippy (macos)` | `cargo clippy --all-targets --all-features --locked -- -D warnings`, and clippy over `.fuzz/` |
+| `clippy (linux)`, `clippy (macos)` | `cargo clippy --all-targets --all-features --locked -- -D warnings`, and clippy over `.fuzz/`; on Linux also for `x86_64-unknown-linux-musl`, the libc the release builds against |
 | `test (linux)`, `test (macos)` | `cargo test --all-features --locked`, then fails if a test changed or left a file in the tree |
 | `deny` | `cargo deny --locked check` with `deny.toml`: advisories, licences, bans, sources |
 | `site` | `.github/workflows/docs.yml`: builds the docs site, fails on a broken link or anchor |
