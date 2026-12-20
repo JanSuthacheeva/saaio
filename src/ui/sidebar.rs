@@ -21,7 +21,7 @@ use crate::ui::focus;
 use crate::ui::layout::SIDEBAR_WIDTH;
 use crate::ui::peek::PeekLine;
 use crate::ui::theme::Theme;
-use crate::view::{Board, FlowView, Group, State};
+use crate::view::{Board, ContextUse, FlowView, Group, State};
 
 const WIDTH: usize = SIDEBAR_WIDTH as usize;
 /// Rows the key hint takes at the bottom.
@@ -44,6 +44,8 @@ pub struct Sidebar<'a> {
     pub master: Option<&'a str>,
     /// Row 0's glyph: App::master_state.
     pub master_state: Option<State>,
+    /// How full the master's context is: App::master.context.
+    pub master_context: Option<ContextUse>,
     pub now: u64,
     pub spin: usize,
     /// Panes whose state changed a moment ago; their rows stand out.
@@ -295,6 +297,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed: &HashMap::new(),
@@ -349,6 +352,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed: &changed,
@@ -398,6 +402,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed: &HashMap::new(),
@@ -430,6 +435,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed,
@@ -531,6 +537,48 @@ mod tests {
             rows[2]
         );
         assert!(crate::ui::fit::columns(&rows[2]) <= WIDTH, "{}", rows[2]);
+    }
+
+    #[test]
+    fn the_masters_context_line_sits_between_its_name_and_where_it_runs() {
+        let board = Board {
+            version: VIEW_VERSION,
+            now: 0,
+            count: 0,
+            needs_you: 0,
+            flows: Vec::new(),
+        };
+        let theme = Theme::default();
+        let changed = HashMap::new();
+        let focus = PaneKey::Master;
+        let sidebar = Sidebar {
+            board: &board,
+            panes: &[],
+            focus: &focus,
+            cursor: None,
+            peek: &[],
+            master: Some("~/projects/shop · main"),
+            master_state: None,
+            master_context: Some(ContextUse {
+                percent: 62,
+                tokens: 124_000,
+            }),
+            now: 0,
+            spin: 0,
+            changed: &changed,
+            home: None,
+            prefix: Prefix::default(),
+            theme: &theme,
+        };
+
+        let rows = sidebar.master_rows();
+        assert_eq!(rows[2].line.to_string().trim_end(), " 0   master");
+        assert!(rows[3].line.to_string().ends_with("  62% "));
+        assert!(rows[4].line.to_string().contains("~/projects/shop · main"));
+        for row in &rows[2..=4] {
+            assert_eq!(row.key, Some(PaneKey::Master));
+            assert_eq!(row.mark, Mark::Focus);
+        }
     }
 
     #[test]

@@ -28,7 +28,7 @@ use crate::ui::screen::Screen;
 use crate::ui::selection::Selection;
 use crate::ui::sidebar::{self, Sidebar};
 use crate::ui::theme::Theme;
-use crate::view::{Board, FlowView, MasterTurn, Projects, State};
+use crate::view::{Board, ContextUse, FlowView, MasterTurn, Projects, State};
 
 /// How long a flow's row stands out after its state changed.
 const CHANGE_SHOWN_MS: u64 = 3_000;
@@ -95,6 +95,7 @@ struct Master {
     place: Option<String>,
     cwd: Option<String>,
     turn: Option<MasterTurn>,
+    context: Option<ContextUse>,
     /// A turn ended, asked or wants permission while its pane was not in view.
     unseen: bool,
 }
@@ -409,6 +410,7 @@ impl App {
             peek,
             master: self.master.place.as_deref(),
             master_state: self.master_state(),
+            master_context: self.master.context,
             now: self.now,
             spin: self.spin,
             changed: &self.changed,

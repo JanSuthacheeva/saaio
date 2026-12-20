@@ -3,7 +3,7 @@
 use ratatui::text::{Line, Span};
 
 use super::{Sidebar, WIDTH};
-use crate::view::{FlowView, Level};
+use crate::view::{ContextUse, Level};
 
 /// Columns before the line: the row's blank lead under the digit and the glyph.
 const LEAD: usize = 5;
@@ -15,10 +15,9 @@ const CELLS: usize = WIDTH - LEAD - TAIL;
 impl Sidebar<'_> {
     /// The context line: as many of its cells filled as the context is full, in the level's style
     /// (a low one as a middle one, so the line always shows), the rest a faint rule, then the
-    /// percent, which stands out once the level is high. None without a context use.
-    pub(super) fn meter(&self, flow: &FlowView) -> Option<Line<'static>> {
+    /// percent, which stands out once the level is high.
+    pub(super) fn meter(&self, context: ContextUse) -> Line<'static> {
         let theme = self.theme;
-        let context = flow.context?;
         let level = context.level();
         let fill = match level {
             Level::Low => theme.level_style(Level::Mid),
@@ -29,21 +28,20 @@ impl Sidebar<'_> {
             _ => theme.level_style(level),
         };
         let filled = filled(context.percent);
-        Some(Line::from(vec![
+        Line::from(vec![
             Span::raw(" ".repeat(LEAD)),
             Span::styled(theme.glyphs.meter.repeat(filled), fill),
             Span::styled(theme.glyphs.dash.repeat(CELLS - filled), theme.ui.rule),
             Span::styled(format!(" {:>3}% ", context.percent), percent),
-        ]))
+        ])
     }
 
-    /// The rail's tile in its level's style; None without a context use.
-    pub fn tile(&self, flow: &FlowView) -> Option<Span<'static>> {
-        let level = flow.context?.level();
-        Some(Span::styled(
+    /// The rail's tile in its level's style.
+    pub fn tile(&self, context: ContextUse) -> Span<'static> {
+        Span::styled(
             self.theme.glyphs.tile,
-            self.theme.level_style(level),
-        ))
+            self.theme.level_style(context.level()),
+        )
     }
 }
 
@@ -65,13 +63,12 @@ mod tests {
 
     use super::*;
     use crate::config::prefix::Prefix;
-    use crate::fixtures;
     use crate::proto::PaneKey;
     use crate::ui::fit;
     use crate::ui::theme::{Palette, Theme};
-    use crate::view::{Board, ContextUse, VIEW_VERSION};
+    use crate::view::{Board, VIEW_VERSION};
 
-    fn drawn<T>(percent: Option<u8>, draw: impl Fn(&Sidebar, &FlowView, &Theme) -> T) -> T {
+    fn drawn<T>(percent: u8, draw: impl Fn(&Sidebar, ContextUse, &Theme) -> T) -> T {
         let board = Board {
             version: VIEW_VERSION,
             now: 0,
@@ -89,6 +86,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed: &changed,
@@ -96,14 +94,12 @@ mod tests {
             prefix: Prefix::default(),
             theme: &theme,
         };
-        let mut flow = fixtures::flow("shop", Vec::new(), 0);
-        flow.context = percent.map(|percent| ContextUse { percent, tokens: 0 });
-        draw(&sidebar, &flow, &theme)
+        draw(&sidebar, ContextUse { percent, tokens: 0 }, &theme)
     }
 
     fn line(percent: u8) -> String {
-        drawn(Some(percent), |sidebar, flow, _| {
-            sidebar.meter(flow).unwrap().to_string()
+        drawn(percent, |sidebar, context, _| {
+            sidebar.meter(context).to_string()
         })
     }
 
@@ -133,8 +129,8 @@ mod tests {
     #[test]
     fn colors_the_line_and_the_percent_by_how_pressing_the_context_use_is() {
         let styles = |percent| {
-            drawn(Some(percent), |sidebar, flow, _| {
-                let line = sidebar.meter(flow).unwrap();
+            drawn(percent, |sidebar, context, _| {
+                let line = sidebar.meter(context);
                 (line.spans[1].style, line.spans[3].style)
             })
         };
@@ -148,11 +144,7 @@ mod tests {
 
     #[test]
     fn the_tile_takes_the_color_of_its_level_and_a_low_one_is_faint() {
-        let tile = |percent| {
-            drawn(Some(percent), |sidebar, flow, _| {
-                sidebar.tile(flow).unwrap()
-            })
-        };
+        let tile = |percent| drawn(percent, |sidebar, context, _| sidebar.tile(context));
         let theme = Theme::from_palette(Palette::SAAIO);
 
         assert_eq!(tile(10).content, "■");
@@ -160,13 +152,5 @@ mod tests {
         assert_eq!(tile(60).style, theme.state.done);
         assert_eq!(tile(84).style, theme.state.waiting);
         assert_eq!(tile(93).style, theme.state.blocked);
-    }
-
-    #[test]
-    fn a_flow_whose_context_use_is_unknown_has_no_line_and_no_tile() {
-        assert!(drawn(None, |sidebar, flow, _| sidebar
-            .meter(flow)
-            .is_none()));
-        assert!(drawn(None, |sidebar, flow, _| sidebar.tile(flow).is_none()));
     }
 }

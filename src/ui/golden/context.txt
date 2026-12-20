@@ -2,6 +2,7 @@
   master  main                                                                                              │ ▚▄▞ saaio
                                                                                                             ├────────────────────────────────────────
                                                                                                             │▌0   master
+                                                                                                            │▌    ━━━━━━━━━━━━━━━━━━───────────  62%
                                                                                                             │▌    ~/projects/shop · main
                                                                                                             │
                                                                                                             │ NEEDS YOU 2
@@ -24,7 +25,6 @@
                                                                                                             │ DONE 1
                                                                                                             │ 4 ○ shop-198                 claude 2h
                                                                                                             │     ●───●───●───● MR !418      took 0s
-                                                                                                            │
                                                                                                             │
                                                                                                             │
                                                                                                             │

@@ -22,9 +22,10 @@ impl App {
                 cwd,
                 branch,
                 turn,
-                context: _,
+                context,
             } => {
                 let effects = self.on_master_turn(turn);
+                self.master.context = context;
                 let place = self.tilde(&cwd);
                 self.master.cwd = Some(cwd);
                 self.master.place = Some(match branch {

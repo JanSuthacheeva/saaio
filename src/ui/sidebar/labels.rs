@@ -178,6 +178,7 @@ mod tests {
             peek: &[],
             master: None,
             master_state: None,
+            master_context: None,
             now: 0,
             spin: 0,
             changed,
