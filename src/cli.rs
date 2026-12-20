@@ -84,7 +84,7 @@ enum Command {
     /// What a hook starts once its flow took the project's turn: keeps it while the run lasts
     #[command(hide = true)]
     Turn(turn::Args),
-    /// What Claude Code runs as a worker's status line: keeps its context use, prints the user's own
+    /// What Claude Code or agy runs as a session's status line: keeps its context use, prints the user's own
     #[command(hide = true)]
     Statusline(statusline::Args),
 }
