@@ -465,7 +465,9 @@ Codex 0.172 and agy 1.6.0:
   first reply), `total_input_tokens`, `context_window_size`. A `statusLine` in `--settings`
   replaces the user's, so a worker's is `saaio statusline`, which keeps the context use and then
   runs the user's own (the nearest of `.claude/settings.local.json`, `.claude/settings.json` and
-  the Claude home's `settings.json`) with the same input, 5 s at most. The master's is untouched.
+  the Claude home's `settings.json`) with the same input, 5 s at most. The master gets the same
+  wrapped status line (`waits/master.context`, sent on `ServerMsg::Master`, protocol 10 — older UI
+  and newer server refuse each other, so run `saaio --stop`, then `saaio`).
   It runs the user's with `SAAIO_STATUSLINE=1` and does nothing itself when that is set: a user's
   status line that calls `saaio statusline` would start the next in a process group of its own,
   which the 5 s limit of the one above never kills, a chain without end (measured: about 450
@@ -474,10 +476,15 @@ Codex 0.172 and agy 1.6.0:
   `info.last_token_usage.total_tokens` and `info.model_context_window`; `saaio hook` reads the
   newest at every hook (`transcript_path`). 100% is the whole window: Codex names no compaction
   point.
-- agy: the transcript's `PLANNER_RESPONSE` lines carry `input_tokens` and `cache_read_tokens`,
-  and nothing names a window. 100% is the constant 256,000 (`agy::live::CHECKPOINT_AT`), the
-  default `max_token_limit` of its checkpointer, read from the binary; a release that moves it
-  makes the percent drift, not break.
+- agy: 1.6.x accepts `statusLine` per session in `--settings` without modifying
+  `~/.gemini/antigravity-cli/settings.json`, passing `SAAIO_EXE`, `SAAIO_FLOW_ID`/`SAAIO_MASTER`,
+  `SAAIO_HOME`, `SAAIO_PROOF` and `HOME` with `ANTIGRAVITY_AGENT` unset. Unlike Claude Code, agy
+  sends `used_percentage: 0` with `current_usage: null` and `total_input_tokens: 0` before its
+  first reply (ignored by `status_line::context`), and includes `email` (never recorded or logged).
+  Status-line readings set `exact: true` on `live::Context` so `saaio hook` never overwrites them
+  with the 256,000-token transcript fallback (`agy::live::CHECKPOINT_AT`), which stays active when
+  no exact reading exists. User agy settings may carry `"enabled": false`, which `status_line::users`
+  honors.
 - The running call comes from the tool hooks of all three (`Adapter::call`: PreToolUse begins,
   PostToolUse ends, by the call's id). Claude Code (2.1.352) runs PostToolUseFailure in place of
   PostToolUse for a call that failed, such as a Read of a missing file, so that ends a call too;

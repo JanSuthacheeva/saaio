@@ -71,17 +71,24 @@ shows the active ones. It also accepts `--permission-mode` for a session.
 
 ### Status line
 
-Claude Code tells only its status line how full a session's context is, so a worker and a plain
-session run `saaio statusline` as theirs. It keeps the context use for the
+Claude Code and agy tell their custom status line how full a session's context is (for agy, aligned
+with its active auto-compaction ceiling), so workers, plain sessions, and the master run
+`saaio statusline` (Claude Code) or `saaio statusline agy` (agy) via per-session `--settings`,
+without changing your saved settings. It keeps the context use for the
 [sidebar](ui.md#context-use), then runs your own status line with the same input and prints what
-it prints, so the pane looks as it does without saaio. Yours is the `statusLine` command of the
-worktree's `.claude/settings.local.json`, else its `.claude/settings.json`, else
-`~/.claude/settings.json`. It runs in the worktree, the folder the session started in, and only
-that folder's settings count, never those of a folder the agent moved into. A `statusLine` that is
-`saaio statusline` itself is skipped, and one that calls it in a script gets nothing from it.
+it prints, so the pane looks as it does without saaio.
 
-A status line that fails or takes more than 5 seconds shows nothing, and `server.log` says why.
-The master keeps your status line untouched.
+- **Claude Code**: yours is the `statusLine` command of the project folder's
+  `.claude/settings.local.json`, else its `.claude/settings.json`, else `~/.claude/settings.json`.
+  Only the folder the session started in counts, never a folder the agent moved into.
+- **agy**: yours is the `statusLine` command of `~/.gemini/antigravity-cli/settings.json` (skipped
+  when `"enabled": false`). Account fields in agy's payload, such as `email`, are never recorded or
+  logged.
+
+A `statusLine` that is `saaio statusline` itself is skipped, and one that calls it in a script gets
+nothing from it (`SAAIO_STATUSLINE=1`). A status line that fails or takes more than 5 seconds shows
+nothing, and `server.log` says why. For agy, the 256,000-token transcript count remains the fallback
+when no status-line percentage has been recorded yet.
 
 ### Permission modes
 

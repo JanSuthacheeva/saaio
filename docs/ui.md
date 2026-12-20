@@ -103,7 +103,7 @@ What 100% means depends on the harness, since each reports something else:
 | --- | --- | --- |
 | Claude Code | the size at which it compacts on its own | its status line, after every reply ([agents.md](agents.md#status-line)) |
 | Codex | the model's whole context window | the session's rollout, at every hook |
-| agy | 256,000 tokens, where it summarises the conversation by default | the session's transcript, at every hook |
+| agy | the auto-compaction ceiling reported by agy's status line (fallback: 256,000 tokens from the transcript) | its status line after every reply, with the transcript as fallback ([agents.md](agents.md#status-line)) |
 
 `saaio status <flow>` prints the same as `context: 41% (82113 tokens)`
 ([cli.md](cli.md#saaio-status)).
