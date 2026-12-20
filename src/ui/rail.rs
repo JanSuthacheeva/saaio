@@ -143,7 +143,7 @@ mod tests {
                 master: None,
                 master_state: None,
                 master_context: Some(ContextUse {
-                    percent: 84,
+                    percent: 62,
                     tokens: 0,
                 }),
                 now: 0,

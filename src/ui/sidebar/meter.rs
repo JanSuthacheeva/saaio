@@ -14,18 +14,15 @@ const CELLS: usize = WIDTH - LEAD - TAIL;
 
 impl Sidebar<'_> {
     /// The context line: as many of its cells filled as the context is full, in the level's style
-    /// (a low one as a middle one, so the line always shows), the rest a faint rule, then the
-    /// percent, which stands out once the level is high.
+    /// (done up to 50%, waiting above 50%, blocked above 80%), the rest a faint rule, then the
+    /// percent, which stands out above 50%.
     pub(super) fn meter(&self, context: ContextUse) -> Line<'static> {
         let theme = self.theme;
         let level = context.level();
-        let fill = match level {
-            Level::Low => theme.level_style(Level::Mid),
-            _ => theme.level_style(level),
-        };
+        let fill = theme.level_style(level);
         let percent = match level {
-            Level::Low | Level::Mid => theme.ui.faint,
-            _ => theme.level_style(level),
+            Level::Low => theme.ui.faint,
+            Level::Mid | Level::High => theme.level_style(level),
         };
         let filled = filled(context.percent);
         Line::from(vec![
@@ -137,20 +134,21 @@ mod tests {
         let theme = Theme::from_palette(Palette::SAAIO);
 
         assert_eq!(styles(10), (theme.state.done, theme.ui.faint));
-        assert_eq!(styles(60), (theme.state.done, theme.ui.faint));
-        assert_eq!(styles(84), (theme.state.waiting, theme.state.waiting));
-        assert_eq!(styles(93), (theme.state.blocked, theme.state.blocked));
+        assert_eq!(styles(50), (theme.state.done, theme.ui.faint));
+        assert_eq!(styles(51), (theme.state.waiting, theme.state.waiting));
+        assert_eq!(styles(80), (theme.state.waiting, theme.state.waiting));
+        assert_eq!(styles(81), (theme.state.blocked, theme.state.blocked));
     }
 
     #[test]
-    fn the_tile_takes_the_color_of_its_level_and_a_low_one_is_faint() {
+    fn the_tile_takes_the_color_of_its_level() {
         let tile = |percent| drawn(percent, |sidebar, context, _| sidebar.tile(context));
         let theme = Theme::from_palette(Palette::SAAIO);
 
         assert_eq!(tile(10).content, "■");
-        assert_eq!(tile(10).style, theme.ui.faint);
-        assert_eq!(tile(60).style, theme.state.done);
-        assert_eq!(tile(84).style, theme.state.waiting);
-        assert_eq!(tile(93).style, theme.state.blocked);
+        assert_eq!(tile(50).style, theme.state.done);
+        assert_eq!(tile(51).style, theme.state.waiting);
+        assert_eq!(tile(80).style, theme.state.waiting);
+        assert_eq!(tile(81).style, theme.state.blocked);
     }
 }
