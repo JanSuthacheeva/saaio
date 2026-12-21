@@ -6,7 +6,7 @@ All notable changes to saaio are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-20
+## [0.4.0] - 2026-12-21
 
 A minor release: `saaio status --json` is version 5, which can break a program that reads it.
 Updating from 0.3.x: run `saaio update`, then `saaio --stop`, then `saaio`. The UI and the server
