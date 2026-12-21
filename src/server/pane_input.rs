@@ -81,7 +81,7 @@ impl PaneInput {
         }
         let deadline = Instant::now() + ABANDON_LIMIT;
         while !writer.is_finished() && Instant::now() < deadline {
-            let _ = pthread_kill(writer.as_pthread_t(), INTERRUPT);
+            let _ = pthread_kill(writer.as_pthread_t() as _, INTERRUPT);
             thread::sleep(Duration::from_millis(1));
         }
         if writer.is_finished() {
